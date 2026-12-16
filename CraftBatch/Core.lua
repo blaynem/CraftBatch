@@ -8,7 +8,7 @@
 --     price, or the current AH price (marked "est.")
 --   * crafted items go into a FIFO stock of lots, each carrying its material cost
 -- Sales are logged whenever you collect an "Auction successful" mail for an item in stock,
--- or trade one to another player for money and answer the prompt (sale or tip).
+-- or trade one to another player for money.
 
 local ADDON, ns = ...
 ns.CALLER = "CraftBatch"
@@ -334,8 +334,7 @@ function ns.StockIDByName(name)
 end
 
 -- gross: sale price, cut: AH commission. Only logged for items you crafted.
--- via: nil = auction house, "trade" = sold in a player trade, "tip" = crafted for someone
--- who brought the mats (so no mat cost: all of it is profit). buyer: who you traded with.
+-- via: "trade" for a player trade (nil = auction house), buyer: who you traded with.
 function ns.RecordSale(itemID, name, qty, gross, cut, via, buyer)
   local s = ns.db.stock[itemID]
   if not s then return false end
@@ -353,11 +352,8 @@ function ns.RecordSale(itemID, name, qty, gross, cut, via, buyer)
   local perBatch = {}
   local lastUnit
   local reagents = {}
-  local tip = via == "tip"
   while left > 0 and #s.lots > 0 do
-    -- Oldest first, but a tip is for something you just made: newest first.
-    local at = tip and #s.lots or 1
-    local lot = s.lots[at]
+    local lot = s.lots[1]
     local take = math.min(left, lot.qty)
     matCost = matCost + take * lot.unitCost
     perBatch[lot.batch] = (perBatch[lot.batch] or 0) + take
@@ -365,13 +361,12 @@ function ns.RecordSale(itemID, name, qty, gross, cut, via, buyer)
     lastUnit = lot.unitCost
     lot.qty = lot.qty - take
     left = left - take
-    if lot.qty <= 0 then table.remove(s.lots, at) end
+    if lot.qty <= 0 then table.remove(s.lots, 1) end
   end
   if left > 0 then
     -- Sold more than we tracked (some were crafted outside a batch): use the last known cost.
     matCost = matCost + left * (lastUnit or fallbackUnit or 0)
   end
-  if tip then matCost, reagents = 0, {} end
 
   local net = gross - (cut or 0)
   local batchIDs = {}
@@ -398,7 +393,7 @@ function ns.RecordSale(itemID, name, qty, gross, cut, via, buyer)
   }
   table.insert(ns.db.sales, rec)
   Print(string.format("%s %s x%d for %s (net %s) | mats %s | profit %s",
-    tip and "tipped for" or via == "trade" and "traded" or "sold", rec.name, qty, ns.Money(gross), ns.Money(net), ns.Money(matCost), ns.Money(rec.profit)))
+    via == "trade" and "traded" or "sold", rec.name, qty, ns.Money(gross), ns.Money(net), ns.Money(matCost), ns.Money(rec.profit)))
   ns.Refresh()
   return true
 end

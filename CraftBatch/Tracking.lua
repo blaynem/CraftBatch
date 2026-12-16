@@ -271,8 +271,7 @@ end
 -- TSM has no public API for its "record this trade?" prompt, so this watches the same
 -- game events TSM does, with the same rules: you give one kind of item and no money,
 -- they give money and no items. The trade is read when someone accepts (the window is
--- already empty once it completes). On the "Trade complete" message you are asked whether
--- it was a sale, a tip (they brought the mats) or neither; nothing is logged before that.
+-- already empty once it completes) and logged on the "Trade complete" message.
 ---------------------------------------------------------------------------
 local TRADE_SLOTS = 6    -- slot 7 is "will not be traded" (enchants, lockboxes)
 local trade
@@ -300,52 +299,6 @@ local function OnTradeAccept(player, target)
   trade = { items = items, money = money, buyer = buyer }
 end
 
-local askQueue = {}   -- completed trades waiting for an answer, the one on screen first
-local AskNext
-
-local function Answer(via)
-  local t = askQueue[1]
-  if not t or t.answered then return end
-  t.answered = true
-  if not via then return end
-  local s = ns.db.stock[t.itemID]
-  if not ns.RecordSale(t.itemID, ns.ItemName(t.itemID, s and s.name), t.qty, t.money, 0, via, t.buyer) then
-    ns.Print("trade not logged: no crafting cost is known for that item.")
-  end
-end
-
-StaticPopupDialogs["CRAFTBATCH_TRADE"] = {
-  text = "%s",
-  button1 = "Sale",
-  button2 = "Don't log",
-  button3 = "Tip",
-  OnAccept = function() Answer("trade") end,
-  OnAlt = function() Answer("tip") end,
-  OnCancel = function() Answer(nil) end,
-  OnHide = function()
-    table.remove(askQueue, 1)
-    C_Timer.After(0, function() AskNext() end)   -- after this popup is fully closed
-  end,
-  timeout = 0,
-  whileDead = true,
-  hideOnEscape = false,   -- closing other windows with Escape must not drop the trade
-  preferredIndex = 3,
-}
-
-function AskNext()
-  local t = askQueue[1]
-  if not t or t.shown then return end
-  t.shown = true
-  local s = ns.db.stock[t.itemID]
-  local text = string.format("CraftBatch: you traded %s x%d to %s for %s.\n\nSale: your mats, their cost is subtracted.\nTip: they brought the mats, it is all profit.",
-    ns.ItemName(t.itemID, s and s.name), t.qty, t.buyer or "someone", ns.Money(t.money))
-  if not StaticPopup_Show("CRAFTBATCH_TRADE", text) then
-    table.remove(askQueue, 1)
-    ns.Print("trade not logged: the sale/tip question could not be shown.")
-    AskNext()
-  end
-end
-
 local function OnTradeComplete()
   local t = trade
   trade = nil
@@ -361,9 +314,7 @@ local function OnTradeComplete()
     end
     return
   end
-  if not ns.db.stock[itemID] then return end   -- not something you crafted
-  askQueue[#askQueue + 1] = { itemID = itemID, qty = qty, money = t.money, buyer = t.buyer }
-  AskNext()
+  ns.RecordSale(itemID, ns.ItemName(itemID, ns.db.stock[itemID] and ns.db.stock[itemID].name), qty, t.money, 0, "trade", t.buyer)
 end
 
 ---------------------------------------------------------------------------

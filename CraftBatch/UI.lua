@@ -428,10 +428,8 @@ local function SalesView()
   AddHeader("Item", "Qty", "Sold for", "Net", "Mats", "Profit")
   for i = #sales, math.max(1, #sales - 199), -1 do
     local s = sales[i]
-    local traded = s.via ~= nil   -- "trade" or "tip"; nil = auction house
-    local how = "Sold"
-    if s.via == "tip" then how = "Tip" .. (s.buyer and (" from " .. s.buyer) or "")
-    elseif traded then how = "Traded" .. (s.buyer and (" to " .. s.buyer) or "") end
+    local traded = s.via == "trade"
+    local how = traded and ("Traded" .. (s.buyer and (" to " .. s.buyer) or "")) or "Sold"
     local cutText = traded and "no AH cut" or ("AH cut " .. M(s.cut))
     local r = AddRow(s.itemID, ns.ItemName(s.itemID, s.name), s.qty, M(s.gross), M(s.net), M(s.matCost), ProfitColor(s.profit))
     r.tip = {
