@@ -1,5 +1,5 @@
 -- CraftBatch: window and slash commands.
--- The window is a list of rows. Item rows show the item's icon; hovering a row shows
+-- The window is a list of rows. Item rows show the item's icon; hovering the icon shows
 -- the item tooltip (with Auctionator's price and CraftBatch's cost lines), and
 -- shift-click links the item in chat.
 
@@ -45,9 +45,9 @@ local function ShowRowTip(r, owner, withItem)
   GameTooltip:Show()
 end
 
--- Hovering the row: the item tooltip, unless the row only shows it over its icon/name.
+-- Hovering the row. Item rows only show a tooltip over their icon (r.hover).
 local function RowOnEnter(self)
-  ShowRowTip(self, self, not self.iconTip)
+  if not self.iconTip then ShowRowTip(self, self, true) end
 end
 
 local function RowOnClick(self)
@@ -103,7 +103,7 @@ local function GetRow()
     r.full:SetWidth(WIDTH - 60)
     r.full:SetJustifyH("LEFT")
     r.full:SetWordWrap(false)
-    -- Hover area over the icon and name (rows that show the item tooltip only there).
+    -- Hover area over the icon, the only place item rows show their tooltip.
     -- A button so clicks still open the row / shift-click links the item.
     r.hover = CreateFrame("Button", nil, r)
     r.hover:RegisterForClicks("LeftButtonUp")
@@ -432,7 +432,7 @@ local function SalesView()
   for _, r in ipairs(sales) do total = total + r.profit end
   local lost = ns.FeeTotals().lost
   AddText("Total profit: " .. ProfitColor(total) .. (lost > 0
-    and ("     Lost deposits: " .. M(lost) .. "     After AH losses: " .. ProfitColor(total - lost)) or ""))
+    and ("     " .. Color("ff4444", "Lost deposits: " .. M(lost)) .. "     After AH losses: " .. ProfitColor(total - lost)) or ""))
   AddHeader("Item", "Qty", "Sold for", "Net", "Mats", "Profit")
   for i = #sales, math.max(1, #sales - 199), -1 do
     local s = sales[i]
@@ -599,31 +599,48 @@ local function PlanView()
   AddText("")
 
   local rows, total, missing = ns.PlanCompute()
-  AddText(Gold("SHOPPING LIST") .. Grey("   (have = bags + bank + mail on this character)"))
-  AddHeader("Material", "Need", "Have", "Buy", "AH ea", "Cost")
+  -- Only what still needs doing is listed; materials you have enough of are folded away.
+  local todo, ready = {}, {}
   for _, row in ipairs(rows) do
-    local buyText
-    if row.craft and row.craft.best == "craft" then
-      buyText = row.craft.crafts > 0 and Color("33ff33", "craft " .. row.craft.crafts) or Grey("ok")
-    elseif row.buy > 0 then
-      buyText = Color("ffd100", tostring(row.buy))
-    else
-      buyText = Grey("ok")
-    end
-    local r = AddRow(row.id, row.name, Qty(row.need), Qty(row.have), buyText,
-      row.ah and M(row.ah) or (row.buy > 0 and Grey("no price") or ""),
-      row.cost and row.cost > 0 and M(row.cost) or "")
-    local tip = { " ", string.format("Bags %d   Bank %d   Mail %d", row.bags, row.bank, row.mail) }
-    if row.planned and row.planned > 0 then tip[#tip + 1] = string.format("Plan makes %d", row.planned) end
-    r.tip = tip
-    if row.craft then
-      if Expandable(r, "shop:" .. row.id) then CraftOptionDetails(row) end
+    local toCraft = row.craft and row.craft.best == "craft"
+    row.toCraft = toCraft and row.craft.crafts > 0
+    if row.toCraft or row.buy > 0 then todo[#todo + 1] = row else ready[#ready + 1] = row end
+  end
+  -- To buy first, then to craft (each already sorted by name).
+  local ordered = {}
+  for _, row in ipairs(todo) do if not row.toCraft then ordered[#ordered + 1] = row end end
+  for _, row in ipairs(todo) do if row.toCraft then ordered[#ordered + 1] = row end end
+
+  local function ShopRow(row, isReady)
+    local action = ""
+    if row.toCraft then action = Color("33ff33", "craft " .. row.craft.crafts)
+    elseif not isReady then action = Color("ffd100", Qty(row.buy)) end
+    local cost = ""
+    if not isReady and not row.toCraft then cost = row.cost and M(row.cost) or Grey("no price") end
+    local r = AddRow(row.id, isReady and Grey(row.name) or row.name, "",
+      Grey(Qty(row.have) .. " / " .. Qty(row.need)), action, cost)
+    r.tip = { " ", string.format("Need %s, have %s", Qty(row.need), Qty(row.have)),
+      string.format("Bags %d   Bank %d   Mail %d", row.bags, row.bank, row.mail) }
+    if row.planned and row.planned > 0 then r.tip[#r.tip + 1] = string.format("Plan makes %d", row.planned) end
+    if row.ah then r.tip[#r.tip + 1] = "AH price: " .. M(row.ah) .. " each" end
+    if row.craft and Expandable(r, "shop:" .. row.id) then CraftOptionDetails(row) end
+  end
+
+  AddText(Gold("SHOPPING LIST"))
+  if #ordered > 0 then
+    AddHeader("Material", "", "Have / need", "To buy", "Cost")
+    for _, row in ipairs(ordered) do ShopRow(row) end
+    AddRow(nil, Gold("Total"), "", "", "", Gold(M(total)))
+    if missing then AddText(Grey("  Some materials have no AH price, so the total is low.")) end
+  else
+    AddText(Color("33ff33", "  You have everything you need."))
+  end
+  if #ready > 0 then
+    local r = AddRow(nil, Grey(string.format("Already have enough (%d)", #ready)))
+    if Expandable(r, "shop:ready") then
+      for _, row in ipairs(ready) do ShopRow(row, true) end
     end
   end
-  AddText("")
-  AddRow(nil, Gold("Total to buy on the AH"), "", "", "", "", Gold(M(total)))
-  if missing then AddText(Grey("  Some materials have no AH price, so the total is low.")) end
-  AddText(Grey("  Click a material with a + to compare buying it vs crafting it, cheapest first."))
 end
 
 function ns.ShowPlan()
@@ -723,17 +740,13 @@ function ns.Refresh()
     BatchView(id and ns.db.batches[id])
   end
   do
-    -- The item tooltip only over the icon and name, not the whole line.
+    -- The item tooltip only over the icon, not the name or the rest of the line.
     for i = 1, used do
       local r = rows[i]
       if r.itemID then
         r.iconTip = true
-        local nameW = math.min(r.cols[1]:GetStringWidth() or 0, r.cols[1]:GetWidth())
         r.hover:ClearAllPoints()
-        r.hover:SetPoint("TOP", r, "TOP")
-        r.hover:SetPoint("BOTTOM", r, "BOTTOM")
-        r.hover:SetPoint("LEFT", r.icon, "LEFT")
-        r.hover:SetPoint("RIGHT", r.cols[1], "LEFT", nameW + 2, 0)
+        r.hover:SetAllPoints(r.icon)
         r.hover:Show()
       end
     end

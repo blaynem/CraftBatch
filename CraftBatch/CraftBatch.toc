@@ -11,4 +11,5 @@ Core.lua
 Tracking.lua
 Fees.lua
 Plan.lua
+SellTab.lua
 UI.lua
