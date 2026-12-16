@@ -2,13 +2,15 @@
 --
 -- Tracking is always on. Purchases and crafts go into the current batch (one is started
 -- automatically when needed; "New Batch" just starts a new section).
---   * AH buyouts are added to the batch's material pool (qty, total spent, avg price)
+--   * AH buyouts and vendor purchases are added to the batch's material pool (qty, total
+--     spent, avg price)
 --   * each craft consumes reagents from the material pools, oldest batch first, at what
 --     you paid; reagents with no tracked purchase are costed at your TSM average buy
---     price, or the current AH price (marked "est.")
+--     price, or the current AH price (marked "est."); with no price at all the cost is
+--     marked unknown instead of silently counting as free
 --   * crafted items go into a FIFO stock of lots, each carrying its material cost
 -- Sales are logged whenever you collect an "Auction successful" mail for an item in stock,
--- or trade one to another player for money.
+-- or trade one to another player for money. AH deposits are tracked in Fees.lua.
 
 local ADDON, ns = ...
 ns.CALLER = "CraftBatch"
@@ -32,6 +34,10 @@ function ns.InitDB()
   db.ui = db.ui or {}
   db.plan = db.plan or {}         -- [recipeID] = { crafts, itemID, name, makes, reagents = { {itemID, qty} } }
   db.recipes = db.recipes or {}   -- [outputItemID] = { recipeID, name, makes, reagents } (learned recipes)
+  db.mailSeen = db.mailSeen or {} -- sale mails already logged (see Tracking.lua)
+  db.fees = db.fees or {}         -- AH deposits (see Fees.lua)
+  db.fees.items = db.fees.items or {}
+  db.fees.open = db.fees.open or {}
   db.settings = db.settings or {}
   if db.settings.costUntracked == nil then db.settings.costUntracked = "market" end
   -- AH cut on WoW Forever: 5% at the faction AHs, 15% at the neutral (goblin) AH.
@@ -76,6 +82,17 @@ function ns.EndBatch()
   b.ended = time()
   ns.db.active = nil
   Print("ended " .. b.name .. ".")
+  ns.Refresh()
+end
+
+-- Wipe everything recorded (purchases, crafts, stock, sales, AH fees). Known recipes, the
+-- plan and the settings stay. mailSeen stays too, so old sale mails aren't logged again.
+function ns.ResetData()
+  local db = ns.db
+  wipe(db.batches) wipe(db.stock) wipe(db.sales)
+  db.fees = { items = {}, open = {} }
+  db.active, db.nextId = nil, 1
+  db.ui.viewBatch = nil
   ns.Refresh()
 end
 
@@ -143,7 +160,7 @@ end
 
 -- Cost per unit for a reagent with no tracked purchase: what TSM says you paid
 -- (SmartAvgBuy = your recent buys covering what you hold; AvgBuy = all your buys),
--- then the current AH price. Returns price, source label.
+-- then the current AH price. nil if nobody knows a price.
 local function TSMValue(source, itemID)
   if not (TSM_API and TSM_API.GetCustomPriceValue) then return nil end
   local ok, p = pcall(TSM_API.GetCustomPriceValue, source, "i:" .. itemID)
@@ -154,7 +171,21 @@ function ns.UntrackedPrice(itemID)
   if ns.db.settings.costUntracked ~= "market" then return 0 end
   local p = TSMValue("smartavgbuy", itemID) or TSMValue("avgbuy", itemID)
   if p then return p end
-  return ns.MarketPrice(itemID) or 0
+  return ns.MarketPrice(itemID)   -- nil: no price known anywhere
+end
+
+-- Is this item a material in any recipe you know or planned?
+-- (With no recipe seen yet we can't tell: yes.)
+function ns.IsReagent(itemID)
+  if not next(ns.db.recipes) then return true end
+  for _, list in ipairs({ ns.db.recipes, ns.db.plan }) do
+    for _, rec in pairs(list) do
+      for _, r in ipairs(rec.reagents or {}) do
+        if r[1] == itemID then return true end
+      end
+    end
+  end
+  return false
 end
 
 -- Purchased materials still unused, over all batches: qty, average paid.
@@ -192,9 +223,10 @@ end
 ---------------------------------------------------------------------------
 -- Crafting
 ---------------------------------------------------------------------------
--- Consume `qty` of a reagent. Returns cost, estimatedPart.
+-- Consume `qty` of a reagent. Returns cost, the estimated part of it, and how many units
+-- had no known price at all (they add 0 to the cost, so the caller must flag them).
 local function ConsumeReagent(itemID, qty)
-  local cost, est = 0, 0
+  local cost, est, unknown = 0, 0, 0
   -- Materials you bought, oldest batch first, at the average you paid in that batch.
   for id = 1, ns.db.nextId - 1 do
     if qty <= 0 then break end
@@ -219,6 +251,8 @@ local function ConsumeReagent(itemID, qty)
     local lot = s.lots[1]
     local take = math.min(qty, lot.qty)
     cost = cost + lot.unitCost * take
+    est = est + (lot.unitEst or 0) * take
+    if lot.unk then unknown = unknown + take end
     -- Mark them as used in crafts on the batch that made them (intermediate, not for sale)
     local lb = ns.db.batches[lot.batch]
     local made = lb and lb.crafts[itemID]
@@ -233,34 +267,39 @@ local function ConsumeReagent(itemID, qty)
   if qty > 0 then
     -- No tracked purchase left (bought while not tracked, farmed, mailed from an alt...).
     local unit = ns.UntrackedPrice(itemID)
-    cost = cost + unit * qty
-    est = unit * qty
+    if unit then
+      cost = cost + unit * qty
+      est = est + unit * qty
+    else
+      unknown = unknown + qty
+    end
   end
-  return cost, est
+  return cost, est, unknown
 end
 
 -- reagents: array of { itemID, qty }. Returns total cost, the estimated part, and the
--- per-reagent detail { { itemID, qty, cost, est } }.
+-- per-reagent detail { { itemID, qty, cost, est, unknownQty } }.
 function ns.RecordCraftCost(reagents)
   if not ns.db then return nil end
   local total, est, detail = 0, 0, {}
   for _, r in ipairs(reagents) do
-    local c, e = ConsumeReagent(r[1], r[2])
+    local c, e, u = ConsumeReagent(r[1], r[2])
     total, est = total + c, est + e
-    detail[#detail + 1] = { r[1], r[2], c, e }
+    detail[#detail + 1] = { r[1], r[2], c, e, u }
   end
   return total, est, detail
 end
 
 -- Per-unit material breakdown of an item crafted in a batch:
--- { [reagentID] = { qty = per item, cost = per item, est = per item } } or nil.
+-- { [reagentID] = { qty, cost, est, unk = all per item } } or nil. Batch average: only for
+-- lots made before lots carried their own breakdown.
 function ns.UnitReagents(batchID, itemID)
   local b = ns.db.batches[batchID]
   local c = b and b.crafts[itemID]
   if not (c and c.reagents and c.qty > 0) then return nil end
   local out = {}
   for rid, r in pairs(c.reagents) do
-    out[rid] = { qty = r.qty / c.qty, cost = r.cost / c.qty, est = r.est / c.qty }
+    out[rid] = { qty = r.qty / c.qty, cost = r.cost / c.qty, est = r.est / c.qty, unk = (r.unk or 0) / c.qty }
   end
   return out
 end
@@ -269,10 +308,16 @@ end
 function ns.AddReagents(acc, unit, n)
   for rid, r in pairs(unit or {}) do
     local a = acc[rid]
-    if not a then a = { qty = 0, cost = 0, est = 0 } acc[rid] = a end
+    if not a then a = { qty = 0, cost = 0, est = 0, unk = 0 } acc[rid] = a end
     a.qty, a.cost, a.est = a.qty + r.qty * n, a.cost + r.cost * n, a.est + r.est * n
+    a.unk = (a.unk or 0) + (r.unk or 0) * n
   end
   return acc
+end
+
+-- What one unit of a stock lot was made from.
+function ns.LotReagents(lot, itemID)
+  return lot.reagents or ns.UnitReagents(lot.batch, itemID)
 end
 
 -- Add crafted output to the batch and the stock.
@@ -289,10 +334,19 @@ function ns.RecordCraftOutput(itemID, qty, cost, est, detail)
   c.matCost = c.matCost + cost
   c.estCost = c.estCost + (est or 0)
   c.reagents = c.reagents or {}
+  local unitReagents, unknown = {}, false
   for _, d in ipairs(detail or {}) do
+    local unk = d[5] or 0
+    if unk > 0 then unknown = true end
+    ns.AddReagents(unitReagents, { [d[1]] = { qty = d[2], cost = d[3], est = d[4], unk = unk } }, 1 / qty)
     local r = c.reagents[d[1]]
     if not r then r = { qty = 0, cost = 0, est = 0 } c.reagents[d[1]] = r end
     r.qty, r.cost, r.est = r.qty + d[2], r.cost + d[3], r.est + d[4]
+    r.unk = (r.unk or 0) + unk
+  end
+  if unknown then
+    c.unknown = true
+    Print(c.name .. ": a material has no known price, so its cost is too low. Marked with ? in the window.")
   end
 
   local s = ns.db.stock[itemID]
@@ -301,12 +355,20 @@ function ns.RecordCraftOutput(itemID, qty, cost, est, detail)
     ns.db.stock[itemID] = s
   end
   s.name = c.name
-  local unit = cost / qty
+  local unit, unitEst = cost / qty, (est or 0) / qty
   local last = s.lots[#s.lots]
-  if last and last.batch == b.id and math.abs(last.unitCost - unit) < 0.5 then
-    last.qty = last.qty + qty
+  if last and last.batch == b.id and last.reagents and math.abs(last.unitCost - unit) < 0.5
+    and (last.unk or false) == unknown then
+    -- Same price: one lot, averaged so no copper is gained or lost.
+    local total = last.qty + qty
+    local merged = ns.AddReagents({}, last.reagents, last.qty / total)
+    last.reagents = ns.AddReagents(merged, unitReagents, qty / total)
+    last.unitCost = (last.unitCost * last.qty + cost) / total
+    last.unitEst = ((last.unitEst or 0) * last.qty + (est or 0)) / total
+    last.qty = total
   else
-    s.lots[#s.lots + 1] = { qty = qty, unitCost = unit, batch = b.id }
+    s.lots[#s.lots + 1] = { qty = qty, unitCost = unit, unitEst = unitEst, unk = unknown or nil,
+      batch = b.id, reagents = next(unitReagents) and unitReagents or nil }
   end
   ns.Refresh()
 end
@@ -330,6 +392,12 @@ function ns.StockIDByName(name)
   local link = select(2, ns.GetItemInfo(name))
   local id = ns.ItemIDFromLink(link)
   if id and ns.db.stock[id] then return id end
+  -- Not in stock (/cb clearstock) but crafted in a batch: still a sale to log.
+  for _, b in pairs(ns.db.batches) do
+    for itemID, c in pairs(b.crafts) do
+      if itemID == id or c.name == name then return itemID end
+    end
+  end
   return nil
 end
 
@@ -337,63 +405,72 @@ end
 -- via: "trade" for a player trade (nil = auction house), buyer: who you traded with.
 function ns.RecordSale(itemID, name, qty, gross, cut, via, buyer)
   local s = ns.db.stock[itemID]
-  if not s then return false end
+  local lots = s and s.lots or {}
   qty = qty or 1
   -- Units beyond the tracked stock (crafted outside a batch): cost them at the most
-  -- recent batch's average for this item. With no cost known at all, don't log a fake
-  -- 100%-profit sale.
-  local fallbackUnit
+  -- recent batch's average for this item, and credit them to that batch so the batch and
+  -- sales totals agree. With no cost known at all, don't log a fake 100%-profit sale.
+  local fallbackUnit, fallbackBatch, craftName
   for id = ns.db.nextId - 1, 1, -1 do
     local c = ns.db.batches[id] and ns.db.batches[id].crafts[itemID]
-    if c and c.qty > 0 then fallbackUnit = c.matCost / c.qty break end
+    if c and c.qty > 0 then fallbackUnit, fallbackBatch, craftName = c.matCost / c.qty, id, c.name break end
   end
-  if #s.lots == 0 and not fallbackUnit then return false end
-  local left, matCost = qty, 0
-  local perBatch = {}
-  local lastUnit
+  if #lots == 0 and not fallbackUnit then return false end
+  local left, matCost, unknown = qty, 0, false
+  local perBatch = {}   -- [batchID] = { qty, matCost }
+  local lastUnit, lastBatch
   local reagents = {}
-  while left > 0 and #s.lots > 0 do
-    local lot = s.lots[1]
+  local function Take(batchID, n, unit)
+    matCost = matCost + n * unit
+    local p = perBatch[batchID]
+    if not p then p = { qty = 0, cost = 0 } perBatch[batchID] = p end
+    p.qty, p.cost = p.qty + n, p.cost + n * unit
+  end
+  while left > 0 and #lots > 0 do
+    local lot = lots[1]
     local take = math.min(left, lot.qty)
-    matCost = matCost + take * lot.unitCost
-    perBatch[lot.batch] = (perBatch[lot.batch] or 0) + take
-    ns.AddReagents(reagents, ns.UnitReagents(lot.batch, itemID), take)
-    lastUnit = lot.unitCost
+    Take(lot.batch, take, lot.unitCost)
+    ns.AddReagents(reagents, ns.LotReagents(lot, itemID), take)
+    lastUnit, lastBatch = lot.unitCost, lot.batch
+    if lot.unk then unknown = true end
     lot.qty = lot.qty - take
     left = left - take
-    if lot.qty <= 0 then table.remove(s.lots, 1) end
+    if lot.qty <= 0 then table.remove(lots, 1) end
   end
-  if left > 0 then
-    -- Sold more than we tracked (some were crafted outside a batch): use the last known cost.
-    matCost = matCost + left * (lastUnit or fallbackUnit or 0)
-  end
+  local untracked = left
+  if left > 0 then Take(lastBatch or fallbackBatch, left, lastUnit or fallbackUnit) end
 
   local net = gross - (cut or 0)
   local batchIDs = {}
-  for id, n in pairs(perBatch) do
+  for id, p in pairs(perBatch) do
     batchIDs[#batchIDs + 1] = id
     local b = ns.db.batches[id]
     if b then
-      local share = n / qty
-      b.sold.qty = b.sold.qty + n
+      local share = p.qty / qty
+      b.sold.qty = b.sold.qty + p.qty
       b.sold.gross = b.sold.gross + gross * share
       b.sold.cut = b.sold.cut + (cut or 0) * share
-      b.sold.matCost = b.sold.matCost + matCost * share
+      b.sold.matCost = b.sold.matCost + p.cost
     end
   end
   table.sort(batchIDs)
 
   local rec = {
-    t = time(), itemID = itemID, name = name or s.name, qty = qty,
+    t = time(), itemID = itemID, name = name or (s and s.name) or craftName, qty = qty,
     gross = gross, cut = cut or 0, net = net,
     matCost = matCost, unitMatCost = matCost / qty, profit = net - matCost,
     batches = table.concat(batchIDs, ","),
     via = via, buyer = buyer,
+    untracked = untracked > 0 and untracked or nil,   -- units sold beyond the tracked stock
+    unknown = unknown or nil,                         -- a material had no known price
     reagents = next(reagents) and reagents or nil, -- totals for the units sold
   }
   table.insert(ns.db.sales, rec)
   Print(string.format("%s %s x%d for %s (net %s) | mats %s | profit %s",
     via == "trade" and "traded" or "sold", rec.name, qty, ns.Money(gross), ns.Money(net), ns.Money(matCost), ns.Money(rec.profit)))
+  if untracked > 0 then
+    Print(string.format("%d of those weren't in tracked stock: costed at the last known material cost.", untracked))
+  end
   ns.Refresh()
   return true
 end

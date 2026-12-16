@@ -25,6 +25,8 @@ local expanded = {}   -- [key] = true for rows whose details are open
 local function Color(hex, s) return "|cff" .. hex .. s .. "|r" end
 local function Gold(s) return Color("ffd100", s) end
 local function Grey(s) return Color("999999", s) end
+-- A cost that is missing a material nobody knows a price for.
+local function Cost(v, unknown) return M(v) .. (unknown and Color("ff4444", "?") or "") end
 local function ProfitColor(v) return Color(v >= 0 and "33ff33" or "ff4444", M(v)) end
 
 ---------------------------------------------------------------------------
@@ -225,7 +227,7 @@ local function ReagentDetails(acc, units)
   local list = {}
   for rid, r in pairs(acc) do list[#list + 1] = { id = rid, r = r, name = ns.ItemName(rid) } end
   table.sort(list, function(a, b) return a.r.cost > b.r.cost end)
-  local total, totalNow, anyEst, missingNow = 0, 0, false, false
+  local total, totalNow, anyEst, missingNow, anyUnknown = 0, 0, false, false, false
   for _, e in ipairs(list) do
     local r = e.r
     local qtyEa = r.qty / units
@@ -236,6 +238,7 @@ local function ReagentDetails(acc, units)
     if now then totalNow = totalNow + now * qtyEa else missingNow = true end
     local paid = M(paidEa)
     if r.est > 0 then paid = paid .. Color("ff9933", "*") anyEst = true end
+    if (r.unk or 0) > 0 then paid = paid .. Color("ff4444", "?") anyUnknown = true end
     AddDetailRow(e.id, e.name, (qtyEa % 1 == 0) and qtyEa or string.format("%.2f", qtyEa),
       paid, M(costPerItem), now and M(now) or Grey("-"), now and M(now * qtyEa) or Grey("-"))
   end
@@ -245,9 +248,10 @@ local function ReagentDetails(acc, units)
   end
   AddDetailText(line)
   if anyEst then AddDetailText(Color("ff9933", "*") .. Grey(" no tracked purchase: costed at your TSM avg buy price, or the AH price, when crafted")) end
+  if anyUnknown then AddDetailText(Color("ff4444", "?") .. Grey(" no price known when crafted: not in the cost, so the real profit is lower")) end
 end
 
--- Every AH purchase of a material in a batch.
+-- Every purchase of a material in a batch.
 local function PurchaseDetails(itemID, m)
   if not (m.buys and #m.buys > 0) then
     AddDetailText(Grey("No purchase details recorded (bought before this was tracked)."))
@@ -353,7 +357,7 @@ local function BatchView(b)
   if any then
     AddRow(nil, Gold("Total spent on materials"), "", "", Gold(M(spent)), "", "")
   else
-    AddText(Grey("  No AH buyouts yet."))
+    AddText(Grey("  No purchases yet."))
   end
   AddText("")
 
@@ -369,7 +373,7 @@ local function BatchView(b)
     local c = e.v
     local unit = c.qty > 0 and c.matCost / c.qty or 0
     local market = ns.MarketPrice(e.id)
-    local r = AddRow(e.id, e.name, c.qty, M(unit), M(c.matCost), market and M(market) or Grey("-"),
+    local r = AddRow(e.id, e.name, c.qty, Cost(unit, c.unknown), Cost(c.matCost, c.unknown), market and M(market) or Grey("-"),
       market and ProfitColor(ns.AfterCut(market) - unit) or Grey("-"))
     if c.estCost > 0 then
       r.tip = { " ", Grey(string.format("%s of the mat cost is estimated (reagents with no tracked purchase).", M(c.estCost))) }
@@ -406,11 +410,13 @@ local function StockView()
     if qty > 0 then
       any = true
       local market = ns.MarketPrice(e.id)
-      local r = AddRow(e.id, e.name, qty, M(unit), M(unit * qty), market and M(market) or Grey("-"),
+      local unknown = false
+      for _, lot in ipairs(e.v.lots) do unknown = unknown or lot.unk end
+      local r = AddRow(e.id, e.name, qty, Cost(unit, unknown), Cost(unit * qty, unknown), market and M(market) or Grey("-"),
         market and ProfitColor(ns.AfterCut(market) - unit) or Grey("-"))
       if Expandable(r, "stock:" .. e.id) then
         local acc = {}
-        for _, lot in ipairs(e.v.lots) do ns.AddReagents(acc, ns.UnitReagents(lot.batch, e.id), lot.qty) end
+        for _, lot in ipairs(e.v.lots) do ns.AddReagents(acc, ns.LotReagents(lot, e.id), lot.qty) end
         ReagentDetails(acc, qty)
       end
     end
@@ -424,25 +430,57 @@ local function SalesView()
   if #sales == 0 then AddText(Grey("  No sales logged yet.")) return end
   local total = 0
   for _, r in ipairs(sales) do total = total + r.profit end
-  AddText("Total profit: " .. ProfitColor(total))
+  local lost = ns.FeeTotals().lost
+  AddText("Total profit: " .. ProfitColor(total) .. (lost > 0
+    and ("     Lost deposits: " .. M(lost) .. "     After AH losses: " .. ProfitColor(total - lost)) or ""))
   AddHeader("Item", "Qty", "Sold for", "Net", "Mats", "Profit")
   for i = #sales, math.max(1, #sales - 199), -1 do
     local s = sales[i]
     local traded = s.via == "trade"
     local how = traded and ("Traded" .. (s.buyer and (" to " .. s.buyer) or "")) or "Sold"
     local cutText = traded and "no AH cut" or ("AH cut " .. M(s.cut))
-    local r = AddRow(s.itemID, ns.ItemName(s.itemID, s.name), s.qty, M(s.gross), M(s.net), M(s.matCost), ProfitColor(s.profit))
+    local r = AddRow(s.itemID, ns.ItemName(s.itemID, s.name), s.qty, M(s.gross), M(s.net), Cost(s.matCost, s.unknown), ProfitColor(s.profit))
     r.tip = {
       " ",
       how .. " " .. date("%m/%d %H:%M", s.t),
       string.format("Mats %s ea  |  %s", M(s.unitMatCost), cutText),
     }
+    if s.untracked then r.tip[#r.tip + 1] = Grey(string.format("%d not in tracked stock: costed at the last known material cost.", s.untracked)) end
     if Expandable(r, "sale:" .. i .. ":" .. s.t) then
       AddDetailText(string.format("%s %s     Sold for %s     %s     Net %s",
         how, date("%m/%d %H:%M", s.t), M(s.gross), cutText, M(s.net)))
       ReagentDetails(s.reagents, s.qty)
       AddDetailText("Profit: " .. ProfitColor(s.profit) .. string.format("   (%s ea)", M(s.profit / s.qty)))
     end
+  end
+end
+
+-- What posting and cancelling auctions cost.
+local function FeesView()
+  ns.FeeExpire()
+  local t = ns.FeeTotals()
+  AddText(Gold("AH DEPOSITS") .. Grey("   (what undercutting wars cost: a cancelled auction loses its deposit)"))
+  AddText(string.format("Posted %d   Cancelled %d     Deposits paid: %s     Returned on sales: %s",
+    t.posts, t.cancels, M(t.paid), M(t.back)))
+  AddText("Lost for good: " .. ProfitColor(-t.lost) .. string.format("     Still on auctions that are up: %s     Ended, not settled yet: %s", M(t.up), M(t.ended)))
+  if t.unknown > 0 then
+    AddText(Grey(string.format("  %d cancelled auctions were posted before tracking: their deposits are not included.", t.unknown)))
+  end
+  AddText("")
+  local list, profit = {}, {}
+  for _, s in ipairs(ns.db.sales) do profit[s.itemID] = (profit[s.itemID] or 0) + s.profit end
+  for id, e in pairs(ns.db.fees.items) do list[#list + 1] = { id = id, e = e, name = ns.ItemName(id, e.name) } end
+  if #list == 0 then AddText(Grey("  Nothing posted yet.")) return end
+  table.sort(list, function(a, b)
+    if a.e.lost ~= b.e.lost then return a.e.lost > b.e.lost end
+    return a.name < b.name
+  end)
+  AddHeader("Item", "Posts", "Cancelled", "Deposits", "Lost", "Net profit")
+  for _, l in ipairs(list) do
+    local e, p = l.e, profit[l.id]
+    local r = AddRow(l.id, l.name, e.posts, e.cancels, M(e.paid), M(e.lost), p and ProfitColor(p - e.lost) or Grey("-"))
+    r.tip = { " ", "Deposits returned on sales: " .. M(e.back), "Expired auctions: " .. e.expired,
+      "Net profit = profit on logged sales minus lost deposits" }
   end
 end
 
@@ -676,6 +714,7 @@ function ns.Refresh()
   local view = ns.db.ui.view or "batch"
   if view == "batches" then BatchesView()
   elseif view == "sales" then SalesView()
+  elseif view == "fees" then FeesView()
   elseif view == "stock" then StockView()
   elseif view == "plan" then PlanView()
   else
@@ -791,6 +830,8 @@ function ns.CreateUI()
   salesBtn:SetPoint("LEFT", stockBtn, "RIGHT", 2, 0)
   local planBtn = Button(frame, "Plan", 66, function() SetView("plan") end)
   planBtn:SetPoint("LEFT", salesBtn, "RIGHT", 8, 0)
+  local feesBtn = Button(frame, "AH Costs", 78, function() SetView("fees") end)
+  feesBtn:SetPoint("LEFT", planBtn, "RIGHT", 2, 0)
 
   local scroll = CreateFrame("ScrollFrame", nil, frame, "UIPanelScrollFrameTemplate")
   scroll:SetPoint("TOPLEFT", 16 + SIDE, -60)
@@ -855,6 +896,16 @@ SlashCmdList.CRAFTBATCH = function(msg)
     if sub == "clear" then ns.PlanClear() ns.Print("plan cleared.")
     elseif sub == "cleardone" then ns.PlanClearDone() ns.Print("finished crafts removed from the plan.")
     else ns.ShowPlan() end
+  elseif cmd == "fees" then
+    ns.db.ui.view = "fees"
+    if frame:IsShown() then frame.BringToFront() ns.Refresh() else frame:Show() end
+  elseif cmd == "reset" then
+    if rest:lower() == "confirm" then
+      ns.ResetData()
+      ns.Print("all recorded data cleared. Recipes, plan and settings were kept.")
+    else
+      ns.Print("this deletes all batches, stock, sales and AH costs for good. Type /cb reset confirm to do it.")
+    end
   elseif cmd == "clearstock" then
     wipe(ns.db.stock) ns.Print("tracked stock cleared.") ns.Refresh()
   elseif cmd == "clearsales" then
@@ -864,7 +915,7 @@ SlashCmdList.CRAFTBATCH = function(msg)
     ns.Print(string.format("profit estimates now use the %s AH cut (%d%%).", cmd, ns.db.settings.ahCut * 100))
     ns.Refresh()
   elseif cmd == "help" then
-    ns.Print("tracking is always on. /cb  toggle window | /cb start [name] (new batch) | /cb end | /cb plan | /cb plan clear | /cb plan cleardone | /cb market | /cb zero | /cb faction | /cb neutral | /cb clearstock | /cb clearsales")
+    ns.Print("tracking is always on. /cb  toggle window | /cb start [name] (new batch) | /cb end | /cb plan | /cb plan clear | /cb plan cleardone | /cb market | /cb zero | /cb faction | /cb neutral | /cb fees (AH deposits) | /cb clearstock | /cb clearsales | /cb reset")
   else
     ns.Toggle()
   end
