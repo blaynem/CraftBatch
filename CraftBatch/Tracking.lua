@@ -15,7 +15,7 @@ local function Now() return GetTime() end
 -- Items (non-stackable, or listed individually): C_AuctionHouse.PlaceBid(auctionID, bid).
 --   Confirmed by AUCTION_HOUSE_PURCHASE_COMPLETED, or by the "You won an auction for ..."
 --   message. Only materials of recipes you know are logged, not gear you buy or flip.
--- These hooks catch purchases made from the Blizzard AH window, Auctionator and TSM.
+-- These hooks catch purchases made from the Blizzard AH window, Auctionator and other addons.
 ---------------------------------------------------------------------------
 local commodity          -- the last price quote asked for: { itemID, qty, total }
 local confirmed = {}     -- confirmed purchases waiting for the server, oldest first
@@ -51,6 +51,7 @@ local function OnCommoditySucceeded()
   local c = table.remove(confirmed, 1)
   if not c then return end
   recentCommodity = { itemID = c.itemID, t = Now() }
+  ns.OnTheWay(c.itemID, c.qty)
   if c.total and c.total > 0 then
     ns.RecordPurchase(c.itemID, c.qty, c.total)
     return
@@ -86,6 +87,7 @@ end
 local BID_WAIT = 60   -- s to wait for the answer to a buyout
 
 local function RecordItemBuy(itemID, qty, price)
+  ns.OnTheWay(itemID, qty)   -- it comes by mail, whatever it is
   if ns.IsReagent(itemID) then ns.RecordPurchase(itemID, qty, price) end
 end
 
@@ -323,7 +325,7 @@ end
 ---------------------------------------------------------------------------
 -- Sales: logged when you take the money from an "Auction successful" mail.
 ---------------------------------------------------------------------------
--- The same mail can be "taken" several times (TSM's "Open All" goes over the inbox again when
+-- The same mail can be "taken" several times (an addon's "Open All" can go over the inbox again when
 -- a take didn't go through), so each mail is logged once. Mails have no ID: a mail is
 -- recognised by item, price, quantity, buyer and the time it was sent. Several identical
 -- mails can be real (one buyer, two items), so we log at most as many as the inbox has
@@ -388,8 +390,7 @@ end
 
 ---------------------------------------------------------------------------
 -- Trade sales: a crafted item traded to another player for money.
--- TSM has no public API for its "record this trade?" prompt, so this watches the same
--- game events TSM does, with the same rules: you give one kind of item and no money,
+-- A sale is a trade where you give one kind of item and no money,
 -- they give money and no items. The trade is read when someone accepts (the window is
 -- already empty once it completes) and logged on the "Trade complete" message.
 ---------------------------------------------------------------------------
@@ -443,7 +444,7 @@ end
 if PlaceAuctionBid then hooksecurefunc("PlaceAuctionBid", function(...) pcall(OnPlaceBid, ...) end) end
 if BuyMerchantItem then hooksecurefunc("BuyMerchantItem", function(...) pcall(OnBuyMerchant, ...) end) end
 if TakeInboxMoney then hooksecurefunc("TakeInboxMoney", function(...) pcall(OnTakeInboxMoney, ...) end) end
--- TSM "Open All" and shift-click on a mail loot through AutoLootMailItem instead
+-- "Open All" addons and shift-click on a mail loot through AutoLootMailItem instead
 if AutoLootMailItem then hooksecurefunc("AutoLootMailItem", function(...) pcall(OnTakeInboxMoney, ...) end) end
 local AH = C_AuctionHouse
 if AH then

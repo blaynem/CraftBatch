@@ -1,8 +1,8 @@
 -- CraftBatch: craft planning.
 --
 -- The plan is a list of recipes and how many times you want to craft each. From it we
--- work out the materials needed, subtract what this character has (bags + bank + mail,
--- as TSM counts them), and list what to buy and what it costs at the AH now.
+-- work out the materials needed, subtract what your characters have (bags, bank
+-- and mail, see Inventory.lua), and list what to buy and what it costs at the AH now.
 -- A material you can craft yourself (Cured Rugged Hide...) is costed both ways: bought
 -- on the AH and crafted from its own materials. The cheaper one is used for the totals.
 -- Recipes are added with the +/- under the profession window.
@@ -62,31 +62,6 @@ local function ScanRecipes()
       end
     end
   end
-end
-
----------------------------------------------------------------------------
--- What you have: bags, bank and mailbox of this character (TSM's counts).
--- Without TSM: bags and bank from the game (no mail).
----------------------------------------------------------------------------
-local function TSMCount(fn, itemID)
-  local f = TSM_API and TSM_API[fn]
-  if not f then return nil end
-  local ok, n = pcall(f, "i:" .. itemID)
-  if ok and type(n) == "number" then return n end
-end
-
-function ns.Have(itemID)
-  local bags = TSMCount("GetBagQuantity", itemID)
-  local bank = TSMCount("GetBankQuantity", itemID)
-  local mail = TSMCount("GetMailQuantity", itemID)
-  if not bags then
-    local get = (C_Item and C_Item.GetItemCount) or GetItemCount
-    bags = get and (get(itemID) or 0) or 0
-    local total = get and (get(itemID, true, false, true) or bags) or bags
-    bank = total - bags
-  end
-  bank, mail = bank or 0, mail or 0
-  return bags + bank + mail, bags, bank, mail
 end
 
 ---------------------------------------------------------------------------
@@ -178,7 +153,7 @@ function ns.PlanCraftCost(p)
 end
 
 -- The shopping list. Returns rows (sorted by name), total AH cost, and whether any
--- price was missing. Row: { id, name, need, have, bags, bank, mail, short, buy, ah, cost,
+-- price was missing. Row: { id, name, need, have, where (see ns.Have), planned, short, buy, ah, cost,
 -- craft = { rec, crafts, ah, craftUnit, best } for materials you can craft }.
 function ns.PlanCompute()
   local need, order = {}, {}
@@ -198,7 +173,7 @@ function ns.PlanCompute()
   local function HaveOf(id)
     local h = haveCache[id]
     if not h then h = { ns.Have(id) } haveCache[id] = h end
-    return h[1] + (planned[id] or 0), h
+    return h[1] + (planned[id] or 0), h[2]
   end
 
   -- Craftable materials: decide buy vs craft; if crafting, its own materials join the list.
@@ -237,7 +212,7 @@ function ns.PlanCompute()
       local have, h = HaveOf(id)
       local row = {
         id = id, name = ns.ItemName(id), need = need[id], have = have,
-        bags = h[2], bank = h[3], mail = h[4], planned = planned[id],
+        where = h, planned = planned[id],
         short = math.max(0, need[id] - have), craft = craft[id],
       }
       if row.craft and row.craft.best == "craft" then

@@ -6,7 +6,7 @@
 local ADDON, ns = ...
 local M = function(c) return ns.Money(c) end
 
-local WIDTH, ROW_H = 660, 22
+local WIDTH, ROW_H = 690, 22
 local SIDE = 190          -- width of the batch list on the left
 -- Column layout: x offset, width, justify. Column 1 is the item name (after the icon).
 local COLS = {
@@ -15,7 +15,7 @@ local COLS = {
   { 294, 76, "RIGHT" },
   { 374, 78, "RIGHT" },
   { 456, 78, "RIGHT" },
-  { 538, 66, "RIGHT" },
+  { 538, 78, "RIGHT" },
 }
 
 local frame, child, startBtn, sideChild
@@ -247,7 +247,7 @@ local function ReagentDetails(acc, units)
     line = line .. "     Same mats at AH now: " .. M(totalNow) .. (missingNow and Grey(" (some prices missing)") or "")
   end
   AddDetailText(line)
-  if anyEst then AddDetailText(Color("ff9933", "*") .. Grey(" no tracked purchase: costed at your TSM avg buy price, or the AH price, when crafted")) end
+  if anyEst then AddDetailText(Color("ff9933", "*") .. Grey(" no tracked purchase: costed at the AH price when crafted")) end
   if anyUnknown then AddDetailText(Color("ff4444", "?") .. Grey(" no price known when crafted: not in the cost, so the real profit is lower")) end
 end
 
@@ -617,20 +617,27 @@ local function PlanView()
     elseif not isReady then action = Color("ffd100", Qty(row.buy)) end
     local cost = ""
     if not isReady and not row.toCraft then cost = row.cost and M(row.cost) or Grey("no price") end
-    local r = AddRow(row.id, isReady and Grey(row.name) or row.name, "",
+    local w = row.where
+    local r = AddRow(row.id, isReady and Grey(row.name) or row.name,
+      w.mail + w.way > 0 and Color("66ccff", Qty(w.mail + w.way)) or "", w.alts > 0 and Color("66ccff", Qty(w.alts)) or "",
       Grey(Qty(row.have) .. " / " .. Qty(row.need)), action, cost)
     r.tip = { " ", string.format("Need %s, have %s", Qty(row.need), Qty(row.have)),
-      string.format("Bags %d   Bank %d   Mail %d", row.bags, row.bank, row.mail) }
+      string.format("Bags %d   Bank %d   Mail %d   On the way %d", w.bags, w.bank, w.mail, w.way) }
+    for _, c in ipairs(w.chars) do
+      r.tip[#r.tip + 1] = string.format("%s: %d", c.name, c.qty) .. (c.mail > 0 and string.format(" (%d in mail)", c.mail) or "")
+    end
     if row.planned and row.planned > 0 then r.tip[#r.tip + 1] = string.format("Plan makes %d", row.planned) end
     if row.ah then r.tip[#r.tip + 1] = "AH price: " .. M(row.ah) .. " each" end
     if row.craft and Expandable(r, "shop:" .. row.id) then CraftOptionDetails(row) end
   end
 
   AddText(Gold("SHOPPING LIST"))
+  local note = ns.InventoryNote()
+  if note then AddText(Color("ff9933", "  " .. note)) end
   if #ordered > 0 then
-    AddHeader("Material", "", "Have / need", "To buy", "Cost")
+    AddHeader("Material", "Mail", "Alts", "Have / need", "To buy", "Cost")
     for _, row in ipairs(ordered) do ShopRow(row) end
-    AddRow(nil, Gold("Total"), "", "", "", Gold(M(total)))
+    AddRow(nil, Gold("Total"), "", "", "", "", Gold(M(total)))
     if missing then AddText(Grey("  Some materials have no AH price, so the total is low.")) end
   else
     AddText(Color("33ff33", "  You have everything you need."))
@@ -755,6 +762,11 @@ function ns.Refresh()
   child:SetHeight(math.max(1, used * ROW_H))
 end
 
+-- For inventory changes: only the plan shows those counts.
+function ns.RefreshPlan()
+  if frame and frame:IsShown() and ns.db.ui.view == "plan" then ns.Refresh() end
+end
+
 -- Item names arrive from the server after the first request: refresh once they do.
 local refreshQueued
 local function QueueRefresh()
@@ -796,7 +808,7 @@ function ns.CreateUI()
   frame:SetScript("OnDragStart", frame.StartMoving)
   frame:SetScript("OnDragStop", frame.StopMovingOrSizing)
   frame:SetClampedToScreen(true)
-  -- Front/back like a normal window: clicking it brings it to the front (above TSM and
+  -- Front/back like a normal window: clicking it brings it to the front (above
   -- Auctionator windows too, which sit in higher layers); clicking any other window or
   -- the world drops it back to the normal layer, where Blizzard's windows (AH,
   -- professions) come back over it when clicked.
@@ -877,15 +889,10 @@ function ns.CreateUI()
 
   frame:SetScript("OnShow", function(self) self.BringToFront() ns.Refresh() end)
   frame:RegisterEvent("GET_ITEM_INFO_RECEIVED")
-  -- Bags/bank/mail changes update the plan's "have" counts.
-  frame:RegisterEvent("BAG_UPDATE_DELAYED")
-  frame:RegisterEvent("MAIL_INBOX_UPDATE")
   frame:SetScript("OnEvent", function(_, event, _, success)
     if not frame:IsShown() then return end
     if event == "GET_ITEM_INFO_RECEIVED" then
       if success ~= false then QueueRefresh() end
-    elseif ns.db.ui.view == "plan" then
-      QueueRefresh()
     end
   end)
 end
@@ -903,12 +910,17 @@ SlashCmdList.CRAFTBATCH = function(msg)
   elseif cmd == "end" or cmd == "stop" then ns.EndBatch()
   elseif cmd == "market" or cmd == "zero" then
     ns.db.settings.costUntracked = cmd
-    ns.Print("reagents with no tracked purchase are now costed at " .. (cmd == "market" and "your TSM avg buy price, or the current AH price." or "zero."))
+    ns.Print("reagents with no tracked purchase are now costed at " .. (cmd == "market" and "the current AH price." or "zero."))
   elseif cmd == "plan" then
     local sub = rest:lower()
     if sub == "clear" then ns.PlanClear() ns.Print("plan cleared.")
     elseif sub == "cleardone" then ns.PlanClearDone() ns.Print("finished crafts removed from the plan.")
     else ns.ShowPlan() end
+  elseif cmd == "forget" then
+    local name, n = ns.ForgetChar(rest)
+    if name then ns.Print(name .. " is no longer counted (until you play it again).")
+    elseif n > 1 then ns.Print("several characters match: use the full name.")
+    else ns.Print("no other character by that name. Use /cb forget <name>.") end
   elseif cmd == "fees" then
     ns.db.ui.view = "fees"
     if frame:IsShown() then frame.BringToFront() ns.Refresh() else frame:Show() end
@@ -928,7 +940,7 @@ SlashCmdList.CRAFTBATCH = function(msg)
     ns.Print(string.format("profit estimates now use the %s AH cut (%d%%).", cmd, ns.db.settings.ahCut * 100))
     ns.Refresh()
   elseif cmd == "help" then
-    ns.Print("tracking is always on. /cb  toggle window | /cb start [name] (new batch) | /cb end | /cb plan | /cb plan clear | /cb plan cleardone | /cb market | /cb zero | /cb faction | /cb neutral | /cb fees (AH deposits) | /cb clearstock | /cb clearsales | /cb reset")
+    ns.Print("tracking is always on. /cb  toggle window | /cb start [name] (new batch) | /cb end | /cb plan | /cb plan clear | /cb plan cleardone | /cb market | /cb zero | /cb faction | /cb neutral | /cb fees (AH deposits) | /cb forget <name> (stop counting a character) | /cb clearstock | /cb clearsales | /cb reset")
   else
     ns.Toggle()
   end

@@ -4,10 +4,11 @@
 ## Author: blayn
 ## Version: 0.2.0
 ## SavedVariables: CraftBatchDB
-## OptionalDeps: Auctionator, TradeSkillMaster
+## OptionalDeps: Auctionator
 ## IconTexture: Interface\Icons\INV_Misc_Coin_01
 
 Core.lua
+Inventory.lua
 Tracking.lua
 Fees.lua
 Plan.lua

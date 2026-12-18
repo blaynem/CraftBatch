@@ -184,6 +184,7 @@ local function OnCancel(auctionID)
     for i = 1, AH.GetNumOwnedAuctions() do
       local info = AH.GetOwnedAuctionInfo(i)
       if info and info.auctionID == auctionID then
+        cancelling.qty = info.quantity
         cancelling.itemID = info.itemKey and info.itemKey.itemID
         break
       end
@@ -197,6 +198,7 @@ local function OnCancelled(auctionID)
   if auctionID and auctionID ~= 0 and auctionID ~= c.id then return end   -- another auction
   cancelling = nil
   ns.FeeCancelled(c.id, c.itemID, c.cost)
+  ns.OnTheWay(c.itemID, c.qty)   -- it comes back by mail
 end
 
 ---------------------------------------------------------------------------

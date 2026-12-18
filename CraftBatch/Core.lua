@@ -5,9 +5,9 @@
 --   * AH buyouts and vendor purchases are added to the batch's material pool (qty, total
 --     spent, avg price)
 --   * each craft consumes reagents from the material pools, oldest batch first, at what
---     you paid; reagents with no tracked purchase are costed at your TSM average buy
---     price, or the current AH price (marked "est."); with no price at all the cost is
---     marked unknown instead of silently counting as free
+--     you paid; reagents with no tracked purchase are costed at the
+--     current AH price (marked "est."); with no price at all the cost is marked unknown
+--     instead of silently counting as free
 --   * crafted items go into a FIFO stock of lots, each carrying its material cost
 -- Sales are logged whenever you collect an "Auction successful" mail for an item in stock,
 -- or trade one to another player for money. AH deposits are tracked in Fees.lua.
@@ -34,6 +34,7 @@ function ns.InitDB()
   db.ui = db.ui or {}
   db.plan = db.plan or {}         -- [recipeID] = { crafts, itemID, name, makes, reagents = { {itemID, qty} } }
   db.recipes = db.recipes or {}   -- [outputItemID] = { recipeID, name, makes, reagents } (learned recipes)
+  db.chars = db.chars or {}       -- what each character has (see Inventory.lua)
   db.mailSeen = db.mailSeen or {} -- sale mails already logged (see Tracking.lua)
   db.fees = db.fees or {}         -- AH deposits (see Fees.lua)
   db.fees.items = db.fees.items or {}
@@ -86,7 +87,8 @@ function ns.EndBatch()
 end
 
 -- Wipe everything recorded (purchases, crafts, stock, sales, AH fees). Known recipes, the
--- plan and the settings stay. mailSeen stays too, so old sale mails aren't logged again.
+-- plan, the settings and what your characters have stay. mailSeen stays too, so old sale
+-- mails aren't logged again.
 function ns.ResetData()
   local db = ns.db
   wipe(db.batches) wipe(db.stock) wipe(db.sales)
@@ -144,33 +146,20 @@ function ns.ItemIDFromLink(link)
   return link and tonumber(link:match("item:(%d+)"))
 end
 
--- Current AH price (per unit, copper). Auctionator first, TSM as fallback.
+-- Current AH price (per unit, copper). From Auctionator.
 function ns.MarketPrice(itemID)
   if not itemID then return nil end
   if Auctionator and Auctionator.API and Auctionator.API.v1 then
     local ok, p = pcall(Auctionator.API.v1.GetAuctionPriceByItemID, ns.CALLER, itemID)
     if ok and p and p > 0 then return p end
   end
-  if TSM_API and TSM_API.GetCustomPriceValue then
-    local ok, p = pcall(TSM_API.GetCustomPriceValue, "dbmarket", "i:" .. itemID)
-    if ok and p and p > 0 then return p end
-  end
   return nil
 end
 
--- Cost per unit for a reagent with no tracked purchase: what TSM says you paid
--- (SmartAvgBuy = your recent buys covering what you hold; AvgBuy = all your buys),
--- then the current AH price. nil if nobody knows a price.
-local function TSMValue(source, itemID)
-  if not (TSM_API and TSM_API.GetCustomPriceValue) then return nil end
-  local ok, p = pcall(TSM_API.GetCustomPriceValue, source, "i:" .. itemID)
-  if ok and type(p) == "number" and p > 0 then return p end
-end
-
+-- Cost per unit for a reagent with no tracked purchase: the current AH price.
+-- nil if it isn't known.
 function ns.UntrackedPrice(itemID)
   if ns.db.settings.costUntracked ~= "market" then return 0 end
-  local p = TSMValue("smartavgbuy", itemID) or TSMValue("avgbuy", itemID)
-  if p then return p end
   return ns.MarketPrice(itemID)   -- nil: no price known anywhere
 end
 
@@ -476,7 +465,7 @@ function ns.RecordSale(itemID, name, qty, gross, cut, via, buyer)
 end
 
 ---------------------------------------------------------------------------
--- Tooltip lines (Auctionator/TSM already show the AH price; we add our cost data)
+-- Tooltip lines (Auctionator already shows the AH price; we add our cost data)
 ---------------------------------------------------------------------------
 local function AddTooltipLines(tooltip, itemID)
   if not (itemID and ns.db) then return end
