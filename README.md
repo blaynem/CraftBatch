@@ -101,3 +101,7 @@ Deposits paid, returned, and lost for good from cancelled or expired auctions.
 ## Found a bug?
 
 Open an issue or a PR! If some numbers look off, let us know what you bought / crafted / sold and what you expected to see.
+
+# AI Disclaimer
+
+This was vibecoded with claude. I've been using it for a week or so and i've been updating it slowly. 
