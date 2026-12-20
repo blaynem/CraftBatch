@@ -370,6 +370,58 @@ function ns.StockQty(itemID)
   return q, q > 0 and cost / q or nil
 end
 
+-- Take units out of stock without logging a sale (traded away, or the - button), oldest
+-- first like a sale. They are kept in s.removed so + can put them back. Returns how many.
+local MAX_REMOVED = 20
+ns.stockTouched = {}   -- items taken out this session: the Stock view keeps them listed at 0
+function ns.RemoveStock(itemID, qty)
+  local s = ns.db.stock[itemID]
+  if not s then return 0 end
+  s.removed = s.removed or {}
+  local left = qty or 1
+  while left > 0 and s.lots[1] do
+    local lot = s.lots[1]
+    local take = math.min(left, lot.qty)
+    local copy = {}
+    for k, v in pairs(lot) do copy[k] = v end
+    copy.qty = take
+    s.removed[#s.removed + 1] = copy
+    lot.qty = lot.qty - take
+    left = left - take
+    if lot.qty <= 0 then table.remove(s.lots, 1) end
+  end
+  while #s.removed > MAX_REMOVED do table.remove(s.removed, 1) end
+  ns.stockTouched[itemID] = true
+  ns.Refresh()
+  return (qty or 1) - left
+end
+
+-- The + button: put back the units removed last, at what they cost. With none to put back,
+-- one more at the newest lot's cost.
+function ns.AddStock(itemID, qty)
+  local s = ns.db.stock[itemID]
+  if not s then return end
+  for _ = 1, qty or 1 do
+    local r = s.removed and s.removed[#s.removed]
+    if r then
+      r.qty = r.qty - 1
+      if r.qty <= 0 then table.remove(s.removed) end
+      local first = s.lots[1]
+      if first and first.batch == r.batch and first.unitCost == r.unitCost then
+        first.qty = first.qty + 1
+      else
+        local lot = {}
+        for k, v in pairs(r) do lot[k] = v end
+        lot.qty = 1
+        table.insert(s.lots, 1, lot)   -- it was taken from the front
+      end
+    elseif s.lots[#s.lots] then
+      s.lots[#s.lots].qty = s.lots[#s.lots].qty + 1
+    end
+  end
+  ns.Refresh()
+end
+
 ---------------------------------------------------------------------------
 -- Sales
 ---------------------------------------------------------------------------

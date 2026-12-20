@@ -1,4 +1,4 @@
--- CraftBatch: detects AH buyouts, vendor purchases, crafts, auction sales and trade sales.
+-- CraftBatch: detects AH buyouts, vendor purchases, crafts, auction sales and trades.
 
 local ADDON, ns = ...
 
@@ -389,25 +389,20 @@ local function OnTakeInboxMoney(index)
 end
 
 ---------------------------------------------------------------------------
--- Trade sales: a crafted item traded to another player for money.
--- A sale is a trade where you give one kind of item and no money,
--- they give money and no items. The trade is read when someone accepts (the window is
--- already empty once it completes) and logged on the "Trade complete" message.
+-- Trades. A crafted item you trade away leaves stock, whatever you get back.
+-- Only a plain sale is logged in Sales: one kind of item from you, money and nothing else
+-- from them. Anything else (materials as part of the payment, several items...) just takes
+-- the items out of stock. The trade is read when someone accepts (the window is already
+-- empty once it completes) and applied on the "Trade complete" message.
 ---------------------------------------------------------------------------
-local TRADE_SLOTS = 6    -- slot 7 is "will not be traded" (enchants, lockboxes)
+local TRADE_SLOTS = 6    -- slot 7 is "will not be traded" (enchants, lockboxes): it stays yours
 local trade
 
 local function OnTradeAccept(player, target)
   trade = nil   -- anything changed after an accept clears the accepts: read it again
   if player ~= 1 and target ~= 1 then return end
-  if GetTradePlayerItemLink(TRADE_SLOTS + 1) or GetTradeTargetItemLink(TRADE_SLOTS + 1) then return end
-  if (tonumber(GetPlayerTradeMoney()) or 0) > 0 then return end
-  local money = tonumber(GetTargetTradeMoney()) or 0
-  if money <= 0 then return end
-
   local items = {}
   for i = 1, TRADE_SLOTS do
-    if GetTradeTargetItemLink(i) then return end   -- part of the payment is an item
     local itemID = ns.ItemIDFromLink(GetTradePlayerItemLink(i))
     if itemID then
       local _, _, count = GetTradePlayerItemInfo(i)
@@ -415,27 +410,35 @@ local function OnTradeAccept(player, target)
     end
   end
   if not next(items) then return end
+  local money = tonumber(GetTargetTradeMoney()) or 0
+  local sale = money > 0 and (tonumber(GetPlayerTradeMoney()) or 0) == 0
+    and not GetTradePlayerItemLink(TRADE_SLOTS + 1) and not GetTradeTargetItemLink(TRADE_SLOTS + 1)
+    and next(items, (next(items))) == nil
+  for i = 1, TRADE_SLOTS do
+    if GetTradeTargetItemLink(i) then sale = false end   -- part of the payment is an item
+  end
   local buyer = UnitName("NPC")   -- the trade partner
   if issecretvalue and issecretvalue(buyer) then buyer = nil end
-  trade = { items = items, money = money, buyer = buyer }
+  trade = { items = items, money = money, buyer = buyer, sale = sale }
 end
 
 local function OnTradeComplete()
   local t = trade
   trade = nil
   if not t then return end
-  local itemID, qty = next(t.items)
-  if next(t.items, itemID) then
-    -- One payment for different items: no way to tell what each one sold for.
-    for id in pairs(t.items) do
-      if ns.db.stock[id] then
-        ns.Print("trade not logged: several different items were sold for one payment.")
-        return
-      end
+  if t.sale then
+    local itemID, qty = next(t.items)
+    if ns.RecordSale(itemID, ns.ItemName(itemID, ns.db.stock[itemID] and ns.db.stock[itemID].name), qty, t.money, 0, "trade", t.buyer) then
+      return
     end
-    return
   end
-  ns.RecordSale(itemID, ns.ItemName(itemID, ns.db.stock[itemID] and ns.db.stock[itemID].name), qty, t.money, 0, "trade", t.buyer)
+  for itemID, qty in pairs(t.items) do
+    local n = ns.db.stock[itemID] and ns.RemoveStock(itemID, qty) or 0
+    if n > 0 then
+      ns.Print(string.format("traded %s x%d: taken out of stock (no sale logged). The + button in Stock puts it back.",
+        ns.ItemName(itemID, ns.db.stock[itemID].name), n))
+    end
+  end
 end
 
 ---------------------------------------------------------------------------

@@ -401,19 +401,37 @@ local function BatchView(b)
   end
 end
 
+local function StockButtons(r, itemID)
+  r.cols[1]:SetWidth(COLS[1][2] - 50)
+  r.minus:SetScript("OnClick", function()
+    ns.RemoveStock(itemID, IsShiftKeyDown() and 5 or 1)
+  end)
+  r.plus:SetScript("OnClick", function()
+    ns.AddStock(itemID, IsShiftKeyDown() and 5 or 1)
+  end)
+  r.minus:Show()
+  r.plus:Show()
+end
+
 local function StockView()
-  AddText(Gold("CRAFTED ITEMS ON HAND") .. Grey("   (not yet sold)"))
+  AddText(Gold("CRAFTED ITEMS ON HAND") .. Grey("   (not yet sold; -/+ to fix a count by hand, shift-click = 5)"))
   AddHeader("Item", "Qty", "Mats ea", "Mats total", "AH price", "Profit ea")
   local any = false
   for _, e in ipairs(SortedByName(ns.db.stock)) do
     local qty, unit = ns.StockQty(e.id)
-    if qty > 0 then
+    if qty > 0 or ns.stockTouched[e.id] then
       any = true
       local market = ns.MarketPrice(e.id)
       local unknown = false
       for _, lot in ipairs(e.v.lots) do unknown = unknown or lot.unk end
-      local r = AddRow(e.id, e.name, qty, Cost(unit, unknown), Cost(unit * qty, unknown), market and M(market) or Grey("-"),
-        market and ProfitColor(ns.AfterCut(market) - unit) or Grey("-"))
+      local r
+      if qty == 0 then   -- emptied this session: still listed so + can put it back
+        r = AddRow(e.id, Grey(e.name), Grey("0"), Grey("-"), Grey("-"), market and M(market) or Grey("-"), Grey("-"))
+      else
+        r = AddRow(e.id, e.name, qty, Cost(unit, unknown), Cost(unit * qty, unknown), market and M(market) or Grey("-"),
+          market and ProfitColor(ns.AfterCut(market) - unit) or Grey("-"))
+      end
+      StockButtons(r, e.id)
       if Expandable(r, "stock:" .. e.id) then
         local acc = {}
         for _, lot in ipairs(e.v.lots) do ns.AddReagents(acc, ns.LotReagents(lot, e.id), lot.qty) end
@@ -889,10 +907,23 @@ function ns.CreateUI()
 
   frame:SetScript("OnShow", function(self) self.BringToFront() ns.Refresh() end)
   frame:RegisterEvent("GET_ITEM_INFO_RECEIVED")
+  -- New AH prices. Auctionator saves them after a full scan, after any search (its Shopping
+  -- tab or the default AH search) and when its Selling tab looks an item up; prices are read
+  -- from it on every redraw, so redraw then. Its callback covers scans and searches (it
+  -- fires once the prices are saved); the Selling tab saves on these item lookups.
+  for _, e in ipairs({ "COMMODITY_SEARCH_RESULTS_UPDATED", "ITEM_SEARCH_RESULTS_UPDATED" }) do
+    pcall(frame.RegisterEvent, frame, e)
+  end
+  local api = Auctionator and Auctionator.API and Auctionator.API.v1
+  if api and api.RegisterForDBUpdate then
+    pcall(api.RegisterForDBUpdate, ns.CALLER, function() if frame:IsShown() then QueueRefresh() end end)
+  end
   frame:SetScript("OnEvent", function(_, event, _, success)
     if not frame:IsShown() then return end
     if event == "GET_ITEM_INFO_RECEIVED" then
       if success ~= false then QueueRefresh() end
+    else
+      QueueRefresh()
     end
   end)
 end
