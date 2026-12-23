@@ -1,0 +1,18 @@
+## Interface: 16001
+## Title: CraftWatch
+## Notes: Watches Trade and other channels for people asking for your tagged recipes, and opens a reply window. Never sends anything on its own.
+## Author: blayn
+## Version: 0.2.0
+## SavedVariables: CraftWatchDB
+## IconTexture: Interface\Icons\Trade_LeatherWorking
+
+Libs\LibStub\LibStub.lua
+Libs\CallbackHandler-1.0\CallbackHandler-1.0.lua
+Libs\LibDataBroker-1.1\LibDataBroker-1.1.lua
+Libs\LibDBIcon-1.0\LibDBIcon-1.0.lua
+
+Matcher.lua
+Core.lua
+Popup.lua
+Settings.lua
+Minimap.lua

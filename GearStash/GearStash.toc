@@ -1,0 +1,9 @@
+## Interface: 16001
+## Title: GearStash
+## Notes: Shows the gear in your bank next to the character panel's slot flyout, so you know what you already have for your other specs.
+## Author: blayn
+## Version: 0.1.0
+## SavedVariables: GearStashDB
+## IconTexture: Interface\Icons\INV_Misc_Bag_10
+
+GearStash.lua
