@@ -1,0 +1,48 @@
+# CraftBatch changelog
+
+How versions work is in the [main changelog](../CHANGELOG.md). Newest first.
+
+## 0.3.0 - 2026-12-22
+
+Covers everything since 0.2.0. The changes landed between 2026-12-16 and 2026-12-19, while the addon still said 0.2.0.
+
+### Added
+
+- Your cost and profit on the sell tab while you set a price (Auctionator's and the default one)
+- The plan counts what your alts have, plus items on their way in the mail
+- `/cb forget <name>` to stop counting a character
+- `-` / `+` buttons in Stock to fix a count by hand (shift-click for 5)
+- The window updates when Auctionator gets new prices
+
+### Changed
+
+- The shopping list only shows what's left to buy or craft. Mats you have enough of are folded away
+- Mats with no tracked purchase are costed at the AH price instead of TSM's average buy price
+- Any trade takes the crafted items out of your stock. Only one kind of item for only gold is logged as a sale
+- Item tooltips in the window show over the icon only
+
+### Removed
+
+- TradeSkillMaster support. Prices come from Auctionator only
+
+## 0.2.0 - 2026-12-15
+
+### Added
+
+- AH deposit tracking: paid, returned, and lost
+- Vendor purchases of mats are tracked
+- Costs missing a mat price are marked with `?` instead of counting that mat as free
+- `/cb reset` to delete all recorded data
+
+### Changed
+
+- Single-item AH purchases are only tracked if a recipe you know uses them (stackable goods are always tracked)
+- A trade for gold is logged as a sale right away, without the sale / tip question
+
+### Fixed
+
+- A sale mail that gets taken twice is only logged once
+
+## 0.1.0 - 2026-12-15
+
+- First version: purchase and craft cost tracking, batches, stock, sales, and the crafting plan
