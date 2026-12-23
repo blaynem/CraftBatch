@@ -58,17 +58,33 @@ The shopping list counts what's in your bags, bank, and mail, and on your alts t
 
 **Note**: It only knows about what it has seen. Log in to each alt and open their bank and mailbox once so they get counted.
 
+![The craft plan, with crafted counts, mat cost, AH price and profit for each item, and the shopping list](screenshots/plan.png)
+
+Open an item to see its mats and the best price for each:
+
+![A planned item opened to show its materials](screenshots/plan-materials.png)
+
 ### Stock
 
 Crafted items you haven't sold yet. If a count is ever off, use the `-` / `+` buttons to fix it (shift-click for 5).
+
+![Crafted items on hand, with mat cost, AH price and profit](screenshots/stock.png)
+
+Open an item to see what you paid for its mats, next to what they cost now:
+
+![A stock item opened to show what its materials cost](screenshots/stock-materials.png)
 
 ### Sales
 
 Every sale, what the mats cost, and the profit. Click a row to see the breakdown.
 
+![A sale opened to show the AH cut, materials and profit](screenshots/sale-breakdown.png)
+
 ### AH Costs
 
 Deposits paid, returned, and lost for good from cancelled or expired auctions. An auction counts as expired if you haven't collected a sale for it within 3 days of it ending.
+
+![AH deposits paid, returned and lost, with a breakdown per item](screenshots/ah-costs.png)
 
 ## What do the symbols mean?
 

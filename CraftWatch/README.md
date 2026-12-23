@@ -25,6 +25,12 @@ Recipes and settings are shared by all your characters. There's also an "Any lea
 
 Channels are picked on the Channels tab. Names match from the start, so "trade" covers every Trade channel.
 
+| Recipes | Words |
+| --- | --- |
+| ![Recipes tab: tick recipes to watch and add keywords](screenshots/settings-recipes.png) | ![Words tab: request words and ad words](screenshots/settings-words.png) |
+| **Channels** | **General** |
+| ![Channels tab: pick which channels are watched](screenshots/settings-channels.png) | ![General tab: greeting, sound, quiet mode and ignored players](screenshots/settings-general.png) |
+
 ## How it matches
 
 - A line needs a request word (LF, WTB, need, anyone...) plus a linked item that one of your tagged recipes makes, the recipe or item name, or one of your keywords. An option on the Words tab lets a linked item count without the request word
@@ -34,6 +40,8 @@ Channels are picked on the Channels tab. Names match from the start, so "trade" 
 - Both word lists can be edited on the Words tab
 
 ## The reply window
+
+![The reply window, showing a request and the whispers that followed](screenshots/reply-window.png)
 
 - One conversation per person: their request, then your whispers back and forth. The list holds 13; finished ones and the oldest unanswered requests drop off first
 - Item links show their tooltip when you hover them; shift-click one in the window while you're typing to put it in the reply box

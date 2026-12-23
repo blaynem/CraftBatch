@@ -17,6 +17,8 @@ Shows the gear in your bank next to the character panel's slot flyout, so you ca
 
 ## Use
 
+![Slot flyout with an "In your bank" strip under it](screenshots/slot-flyout.png)
+
 Open the slot flyout on your character panel. A strip under it lists the bank items that fit that slot:
 
 - Hover an item for its tooltip, plus the equipment sets it's in
