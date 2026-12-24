@@ -343,6 +343,8 @@ local function ReadSale(index)
   return {
     name = itemName, buyer = buyer or "", bid = bid or money, cut = consignment or 0,
     qty = qty, money = money, sent = time() + (daysLeft or 0) * 86400,
+    -- When the AH sent it, about when it sold (mails last 30 days).
+    mailed = daysLeft and daysLeft > 0 and math.floor(time() + (daysLeft - 30) * 86400) or nil,
   }
 end
 
@@ -382,10 +384,10 @@ local function OnTakeInboxMoney(index)
   local sale = ReadSale(index)
   if not (sale and FirstTake(sale)) then return end
   -- What came on top of the price minus the AH cut is the deposit, given back.
-  if ns.FeeSold then ns.FeeSold(sale.name, math.max(0, sale.money - (sale.bid - sale.cut))) end
+  if ns.FeeSold then ns.FeeSold(sale.name, math.max(0, sale.money - (sale.bid - sale.cut)), sale) end
   local itemID = ns.StockIDByName(sale.name)
   if not itemID then return end  -- not something we crafted
-  ns.RecordSale(itemID, sale.name, sale.qty, sale.bid, sale.cut)
+  ns.RecordSale(itemID, sale.name, sale.qty, sale.bid, sale.cut, nil, nil, sale.mailed)
 end
 
 ---------------------------------------------------------------------------

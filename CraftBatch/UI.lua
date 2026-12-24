@@ -98,6 +98,10 @@ local function GetRow()
     r.action = CreateFrame("Button", nil, r, "UIPanelButtonTemplate")
     r.action:SetSize(130, 18)
     r.action:SetPoint("LEFT", 58, 0)
+    -- Second button next to it (trades that look like a tip)
+    r.action2 = CreateFrame("Button", nil, r, "UIPanelButtonTemplate")
+    r.action2:SetSize(100, 18)
+    r.action2:SetPoint("LEFT", 192, 0)
     -- Line through the name (finished plan entries)
     r.strike = r:CreateTexture(nil, "OVERLAY", nil, 7)
     r.strike:SetColorTexture(0.8, 0.8, 0.8, 0.9)
@@ -134,6 +138,7 @@ local function GetRow()
   r.minus:Hide()
   r.plus:Hide()
   r.action:Hide()
+  r.action2:Hide()
   r.strike:Hide()
   r.strike:ClearAllPoints()
   r.strike:SetPoint("LEFT", r.cols[1], "LEFT", -1, 0)
@@ -454,10 +459,42 @@ local function CustomerMatsButton(s)
   r.action:Show()
 end
 
+-- Trades that were probably tips, on top of Sales whatever their age.
+local function TipQuestions(sales)
+  local any = false
+  for i = #sales, 1, -1 do
+    local s = sales[i]
+    if ns.LooksLikeTip(s) then
+      if not any then
+        any = true
+        AddText(Gold("WAS THIS A TIP?") .. Grey("   (you got far less than the mats cost)"))
+        AddHeader("Item", "Qty", "Sold for", "Net", "Mats", "Profit")
+      end
+      AddRow(s.itemID, ns.ItemName(s.itemID, s.name), s.qty, M(s.gross), M(s.net), Cost(s.matCost, s.unknown), ProfitColor(s.profit))
+      local r = AddDetailText(Grey("Traded" .. (s.buyer and (" to " .. s.buyer) or "") .. " " .. date("%m/%d %H:%M", s.t)))
+      r.cols[1]:SetPoint("LEFT", 302, 0)
+      r.cols[1]:SetWidth(WIDTH - 366)
+      r.action:SetText("Customer's mats")
+      r.action:SetScript("OnClick", function() ns.SetCustomerMats(s, true) end)
+      r.action:Show()
+      r.action2:SetText("Not a tip")
+      r.action2:SetScript("OnClick", function() ns.SetNotTip(s) end)
+      r.action2:Show()
+    end
+  end
+  if any then AddText("") end
+end
+
+local function Duration(s)
+  if s < 3600 then return string.format("%dm", math.floor(s / 60)) end
+  return string.format("%dh %dm", math.floor(s / 3600), math.floor(s % 3600 / 60))
+end
+
 local SALES_PAGE = 200
 local salesShown = SALES_PAGE   -- "Show older" adds another page
 local function SalesView()
   local sales = ns.db.sales
+  TipQuestions(sales)
   AddText(Gold("SALES") .. Grey("   (newest first; open a trade to mark it as a tip made with the customer's mats)"))
   if #sales == 0 then AddText(Grey("  No sales logged yet.")) return end
   local total = 0
@@ -480,6 +517,7 @@ local function SalesView()
       how .. " " .. date("%m/%d %H:%M", s.t),
       tip and "Made with the customer's mats" or string.format("Mats %s ea  |  %s", M(s.unitMatCost), cutText),
     }
+    if s.made then r.tip[#r.tip + 1] = "Sold about " .. Duration(math.max(0, (s.mailed or s.t) - s.made)) .. " after crafting" end
     if s.untracked and not tip then r.tip[#r.tip + 1] = Grey(string.format("%d not in tracked stock: costed at the last known material cost.", s.untracked)) end
     if Expandable(r, "sale:" .. i .. ":" .. s.t) then
       AddDetailText(string.format("%s %s     Sold for %s     %s     Net %s",
@@ -509,7 +547,7 @@ local function FeesView()
     AddText(Grey(string.format("  %d cancelled auctions were posted before tracking: their deposits are not included.", t.unknown)))
   end
   AddText("")
-  local list, profit = {}, {}
+  local list, profit, stats = {}, {}, ns.AuctionStats()
   for _, s in ipairs(ns.db.sales) do profit[s.itemID] = (profit[s.itemID] or 0) + s.profit end
   for id, e in pairs(ns.db.fees.items) do list[#list + 1] = { id = id, e = e, name = ns.ItemName(id, e.name) } end
   if #list == 0 then AddText(Grey("  Nothing posted yet.")) return end
@@ -523,6 +561,13 @@ local function FeesView()
     local r = AddRow(l.id, l.name, e.posts, e.cancels, M(e.paid), M(e.lost), p and ProfitColor(p - e.lost) or Grey("-"))
     r.tip = { " ", "Deposits returned on sales: " .. M(e.back), "Expired auctions: " .. e.expired,
       "Net profit = profit on logged sales minus lost deposits" }
+    local st = stats[l.id]
+    if st then
+      r.tip[#r.tip + 1] = string.format("Last 90 days: %d sold, %d cancelled, %d expired", st.sold, st.cancelled, st.expired)
+      r.tip[#r.tip + 1] = st.perSale
+        and string.format("Listed %s per item sold, %.1f cancels per sale", Duration(st.perSale), st.cancelled / st.sold)
+        or string.format("Listed %s in total, none sold yet", Duration(st.listed))
+    end
   end
 end
 

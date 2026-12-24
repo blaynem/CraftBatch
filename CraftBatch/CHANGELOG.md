@@ -8,6 +8,9 @@ How versions work is in the [main changelog](../CHANGELOG.md). Newest first.
 
 - "Customer's mats" button on traded sales, for crafts where they gave you the mats and tipped you. The mats no longer count as your cost. Works on old sales, and can be undone
 - "Show older sales" at the bottom of Sales, which used to stop at the newest 200
+- "Was this a tip?" at the top of Sales, for trades paid under a quarter of what the mats cost. Nothing changes until you pick an answer
+- Remembers how each auction ended (sold, cancelled or expired), with its price and times, for 90 days. Hover an item's icon in AH Costs to see how long it's listed per sale, reposts included. Only counts auctions that end from now on
+- Sales remember when the AH sent the money, not just when you collected it, and when the item was crafted
 
 ### Changed
 
@@ -15,6 +18,7 @@ How versions work is in the [main changelog](../CHANGELOG.md). Newest first.
 
 ### Fixed
 
+- A sale collected more than 3 days after the auction ended no longer stays counted as expired
 - Items you take down to 0 in Stock disappear right away instead of after a reload
 
 ## 0.3.0 - 2026-12-22

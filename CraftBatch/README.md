@@ -80,11 +80,15 @@ Every sale, what the mats cost, and the profit. Click a row to see the breakdown
 
 If you crafted something with the customer's mats and got a tip, open that trade and click **Customer's mats**. The mats stop counting as your cost. Click again to undo.
 
+Trades paid far below what the mats cost show up at the top under **Was this a tip?**, so you don't miss any. Pick **Customer's mats** or **Not a tip**.
+
 ![A sale opened to show the AH cut, materials and profit](screenshots/sale-breakdown.png)
 
 ### AH Costs
 
-Deposits paid, returned, and lost for good from cancelled or expired auctions. An auction counts as expired if you haven't collected a sale for it within 3 days of it ending.
+Deposits paid, returned, and lost for good from cancelled or expired auctions. An auction counts as expired if you haven't collected a sale for it within 3 days of it ending. If you collect it later than that, it's corrected.
+
+Hover an item's icon to see how its auctions ended over the last 90 days, and how long it's listed for each one sold. That counts the time on auctions you cancelled too, so reposting doesn't make an item look faster than it is.
 
 ![AH deposits paid, returned and lost, with a breakdown per item](screenshots/ah-costs.png)
 

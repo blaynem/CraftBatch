@@ -28,7 +28,7 @@ function ns.InitDB()
   local db = CraftBatchDB
   db.version = 1
   db.batches = db.batches or {}   -- [id] = batch
-  db.stock = db.stock or {}       -- [itemID] = { name = , lots = { {qty, unitCost, batch} } }
+  db.stock = db.stock or {}       -- [itemID] = { name = , lots = { {qty, unitCost, batch, made} } }
   db.sales = db.sales or {}       -- array of sale records, oldest first
   db.nextId = db.nextId or 1
   db.ui = db.ui or {}
@@ -39,6 +39,7 @@ function ns.InitDB()
   db.fees = db.fees or {}         -- AH deposits (see Fees.lua)
   db.fees.items = db.fees.items or {}
   db.fees.open = db.fees.open or {}
+  db.auctions = db.auctions or {} -- finished auctions, oldest first (see Fees.lua)
   db.settings = db.settings or {}
   if db.settings.costUntracked == nil then db.settings.costUntracked = "market" end
   -- AH cut on WoW Forever: 5% at the faction AHs, 15% at the neutral (goblin) AH.
@@ -86,13 +87,14 @@ function ns.EndBatch()
   ns.Refresh()
 end
 
--- Wipe everything recorded (purchases, crafts, stock, sales, AH fees). Known recipes, the
+-- Wipe everything recorded (purchases, crafts, stock, sales, AH fees, auctions). Known recipes, the
 -- plan, the settings and what your characters have stay. mailSeen stays too, so old sale
 -- mails aren't logged again.
 function ns.ResetData()
   local db = ns.db
   wipe(db.batches) wipe(db.stock) wipe(db.sales)
   db.fees = { items = {}, open = {} }
+  wipe(db.auctions)
   db.active, db.nextId = nil, 1
   db.ui.viewBatch = nil
   ns.Refresh()
@@ -347,17 +349,18 @@ function ns.RecordCraftOutput(itemID, qty, cost, est, detail)
   local unit, unitEst = cost / qty, (est or 0) / qty
   local last = s.lots[#s.lots]
   if last and last.batch == b.id and last.reagents and math.abs(last.unitCost - unit) < 0.5
-    and (last.unk or false) == unknown then
-    -- Same price: one lot, averaged so no copper is gained or lost.
+    and (last.unk or false) == unknown and last.made and time() - last.made < 3600 then
+    -- Same price and session: one lot, averaged so no copper is gained or lost.
     local total = last.qty + qty
     local merged = ns.AddReagents({}, last.reagents, last.qty / total)
     last.reagents = ns.AddReagents(merged, unitReagents, qty / total)
     last.unitCost = (last.unitCost * last.qty + cost) / total
     last.unitEst = ((last.unitEst or 0) * last.qty + (est or 0)) / total
+    last.made = math.floor((last.made * last.qty + time() * qty) / total)
     last.qty = total
   else
     s.lots[#s.lots + 1] = { qty = qty, unitCost = unit, unitEst = unitEst, unk = unknown or nil,
-      batch = b.id, reagents = next(unitReagents) and unitReagents or nil }
+      batch = b.id, made = time(), reagents = next(unitReagents) and unitReagents or nil }
   end
   ns.Refresh()
 end
@@ -406,7 +409,7 @@ function ns.AddStock(itemID, qty)
       r.qty = r.qty - 1
       if r.qty <= 0 then table.remove(s.removed) end
       local first = s.lots[1]
-      if first and first.batch == r.batch and first.unitCost == r.unitCost then
+      if first and first.batch == r.batch and first.unitCost == r.unitCost and first.made == r.made then
         first.qty = first.qty + 1
       else
         local lot = {}
@@ -442,8 +445,9 @@ function ns.StockIDByName(name)
 end
 
 -- gross: sale price, cut: AH commission. Only logged for items you crafted.
--- via: "trade" for a player trade (nil = auction house), buyer: who you traded with.
-function ns.RecordSale(itemID, name, qty, gross, cut, via, buyer)
+-- via: "trade" for a player trade (nil = auction house), buyer: who you traded with,
+-- mailed: when the AH sent the money (`t` is when you collected it).
+function ns.RecordSale(itemID, name, qty, gross, cut, via, buyer, mailed)
   local s = ns.db.stock[itemID]
   local lots = s and s.lots or {}
   qty = qty or 1
@@ -460,6 +464,7 @@ function ns.RecordSale(itemID, name, qty, gross, cut, via, buyer)
   local perBatch = {}   -- [batchID] = { qty, matCost }
   local lastUnit, lastBatch
   local reagents = {}
+  local made, madeQty = 0, 0   -- when they were crafted (lots from before that was kept don't know)
   local function Take(batchID, n, unit)
     matCost = matCost + n * unit
     local p = perBatch[batchID]
@@ -473,6 +478,7 @@ function ns.RecordSale(itemID, name, qty, gross, cut, via, buyer)
     ns.AddReagents(reagents, ns.LotReagents(lot, itemID), take)
     lastUnit, lastBatch = lot.unitCost, lot.batch
     if lot.unk then unknown = true end
+    if lot.made then made, madeQty = made + lot.made * take, madeQty + take end
     lot.qty = lot.qty - take
     left = left - take
     if lot.qty <= 0 then table.remove(lots, 1) end
@@ -502,7 +508,8 @@ function ns.RecordSale(itemID, name, qty, gross, cut, via, buyer)
     matCost = matCost, unitMatCost = matCost / qty, profit = net - matCost,
     batches = table.concat(batchIDs, ","),
     batchCosts = batchCosts,                          -- [batchID] = its share of matCost
-    via = via, buyer = buyer,
+    via = via, buyer = buyer, mailed = mailed,
+    made = madeQty == qty and math.floor(made / qty) or nil,   -- when it was crafted (average)
     untracked = untracked > 0 and untracked or nil,   -- units sold beyond the tracked stock
     unknown = unknown or nil,                         -- a material had no known price
     reagents = next(reagents) and reagents or nil, -- totals for the units sold
@@ -513,8 +520,23 @@ function ns.RecordSale(itemID, name, qty, gross, cut, via, buyer)
   if untracked > 0 then
     Print(string.format("%d of those weren't in tracked stock: costed at the last known material cost.", untracked))
   end
+  if ns.LooksLikeTip(rec) then Print("was that a tip, made with their mats? You can mark it at the top of Sales.") end
   ns.Refresh()
   return true
+end
+
+-- A trade paid far below what the mats cost was probably a tip for a craft made with the
+-- customer's materials. Only a hint: nothing changes until you say so (sale.notTip = you
+-- said it was a normal sale).
+local TIP_BELOW = 0.25   -- share of the material cost
+function ns.LooksLikeTip(sale)
+  return sale.via == "trade" and not sale.customerMats and not sale.notTip
+    and sale.matCost > 0 and sale.gross < sale.matCost * TIP_BELOW
+end
+
+function ns.SetNotTip(sale)
+  sale.notTip = true
+  ns.Refresh()
 end
 
 -- Mark a traded sale as made with the customer's materials (the money was a tip), or undo

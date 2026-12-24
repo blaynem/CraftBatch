@@ -6,12 +6,19 @@
 --   * ended and never collected for EXPIRE_AFTER -> counted as expired, deposit lost
 -- Auctions posted before tracking started are unknown: their cancels are counted, but no
 -- deposit is guessed for them.
+--
+-- How each auction ended is kept for KEEP in db.auctions, to learn how fast things sell and
+-- at what price: { id = itemID, qty, price = per item, t = posted, ends, done, how }, where
+-- how is "sold", "cancelled" or "expired" (with dep, the deposit lost). A stack that sells in
+-- parts gives one per part.
 
 local ADDON, ns = ...
 
 local HOUR = 3600
 local DURATIONS = { 2 * HOUR, 8 * HOUR, 24 * HOUR }   -- WoW Forever's auction lengths
 local EXPIRE_AFTER = 3 * 24 * HOUR                    -- time to pick up the sale mail
+local KEEP = 90 * 24 * HOUR                           -- how long finished auctions are kept
+local MAIL_DELAY = 2 * HOUR                           -- a sale mail can come this long after the auction's end
 local WAIT = 15                                       -- s to wait for the server's answer
 
 local function Now() return GetTime() end
@@ -30,10 +37,18 @@ end
 ---------------------------------------------------------------------------
 -- Ledger
 ---------------------------------------------------------------------------
-function ns.FeePosted(itemID, deposit, duration, auctionID)
+-- Keep how an open auction (or `qty` of it) ended.
+local function LogAuction(rec, how, done, qty, price)
+  table.insert(ns.db.auctions, { id = rec.itemID, qty = qty or rec.qty, price = price or rec.price,
+    t = rec.t, ends = rec.ends, done = done, how = how })
+end
+
+-- qty: items in this auction, price: what you asked per item.
+function ns.FeePosted(itemID, deposit, duration, auctionID, qty, price)
   local e = Entry(itemID)
   e.posts, e.paid = e.posts + 1, e.paid + deposit
-  local rec = { id = auctionID, itemID = itemID, dep = deposit, t = time(), ends = time() + (DURATIONS[duration] or DURATIONS[3]) }
+  local rec = { id = auctionID, itemID = itemID, dep = deposit, t = time(), ends = time() + (DURATIONS[duration] or DURATIONS[3]),
+    qty = qty, price = price }
   table.insert(ns.db.fees.open, rec)
   ns.Refresh()
   return rec
@@ -59,28 +74,81 @@ function ns.FeeCancelled(auctionID, itemID, cancelCost)
   local e = Entry(itemID)
   e.cancels = e.cancels + 1
   e.lost = e.lost + (rec and rec.dep or 0) + (cancelCost or 0)
-  if not rec then e.unknown = e.unknown + 1 end
+  if rec then LogAuction(rec, "cancelled", time()) else e.unknown = e.unknown + 1 end
   ns.Refresh()
 end
 
--- A sale mail was collected: `refund` is the deposit it gave back.
-function ns.FeeSold(itemName, refund)
-  local open, best = ns.db.fees.open, nil
-  for i, r in ipairs(open) do
-    local e = ns.db.fees.items[r.itemID]
-    if e and (e.name == itemName or ns.GetItemInfo(r.itemID) == itemName) then
-      -- The auction whose deposit is closest to the refund, oldest first.
-      local d = math.abs(r.dep - refund)
-      if not best or d < best.d then best = { i = i, d = d, rec = r, e = e } end
+-- How badly an open auction fits a sale: posted after it sold, then another price.
+local function Mismatch(r, unit, mailed)
+  local n = 0
+  if mailed and r.t > mailed + 300 then n = 4 end   -- (sent times are a little off)
+  if not r.price then n = n + 1                     -- posted before prices were kept
+  elseif math.abs(r.price - unit) >= 1 then n = n + 2 end
+  return n
+end
+
+local function IsNamed(itemID, name)
+  local e = ns.db.fees.items[itemID]
+  return e and (e.name == name or ns.GetItemInfo(itemID) == name)
+end
+
+-- The sale was collected so late that its auction already counted as expired: correct that.
+-- Returns true if there was one.
+local function SoldAfterAll(itemName, refund, sale, unit)
+  if not sale.mailed then return false end
+  local list = ns.db.auctions
+  for i, a in ipairs(list) do
+    if a.how == "expired" and sale.mailed >= a.t - 300 and sale.mailed <= a.ends + MAIL_DELAY
+      and (not a.price or math.abs(a.price - unit) < 1) and IsNamed(a.id, itemName) then
+      local e, dep = ns.db.fees.items[a.id], a.dep or 0
+      local back = math.min(refund, dep)
+      e.back, e.lost = e.back + back, e.lost - back
+      if a.qty and a.qty > sale.qty then   -- only part of the stack sold
+        a.qty, a.dep = a.qty - sale.qty, dep - back
+      else
+        e.expired = e.expired - 1
+        table.remove(list, i)
+      end
+      table.insert(list, { id = a.id, qty = sale.qty, price = unit, t = a.t, ends = a.ends,
+        done = math.max(a.t, sale.mailed), how = "sold" })
+      return true
     end
+  end
+  return false
+end
+
+-- A sale mail was collected: `refund` is the deposit it gave back, `sale` the mail
+-- { qty, bid = total price, mailed = when it was sent }.
+function ns.FeeSold(itemName, refund, sale)
+  local open, best = ns.db.fees.open, nil
+  local unit = sale.bid / sale.qty
+  for i, r in ipairs(open) do
+    if IsNamed(r.itemID, itemName) then
+      -- The auction posted at that price, then with the deposit closest to the refund,
+      -- oldest first.
+      local m, d = Mismatch(r, unit, sale.mailed), math.abs(r.dep - refund)
+      if not best or m < best.m or (m == best.m and d < best.d) then
+        best = { i = i, m = m, d = d, rec = r, e = ns.db.fees.items[r.itemID] }
+      end
+    end
+  end
+  if (not best or best.m >= 2) and SoldAfterAll(itemName, refund, sale, unit) then
+    ns.Refresh()
+    return
   end
   if not best then return end   -- posted before tracking started
   local rec, e = best.rec, best.e
+  LogAuction(rec, "sold", math.max(rec.t, sale.mailed or time()), sale.qty, unit)
   local back = math.min(refund, rec.dep)
   e.back = e.back + back
   rec.dep = rec.dep - back
   -- Part of a stack can sell on its own: the rest of the deposit stays with the auction.
-  if back == 0 or rec.dep < 1 then
+  local over = back == 0 or rec.dep < 1
+  if rec.qty then
+    rec.qty = rec.qty - sale.qty
+    over = rec.qty <= 0
+  end
+  if over then
     e.lost = e.lost + rec.dep
     table.remove(open, best.i)
   end
@@ -95,9 +163,45 @@ function ns.FeeExpire()
     if now - r.ends > EXPIRE_AFTER then
       local e = Entry(r.itemID)
       e.expired, e.lost = e.expired + 1, e.lost + r.dep
+      LogAuction(r, "expired", r.ends)
+      ns.db.auctions[#ns.db.auctions].dep = r.dep
       table.remove(open, i)
     end
   end
+end
+
+-- Forget auctions that ended more than KEEP ago.
+function ns.PruneAuctions()
+  local old, list, n = time() - KEEP, ns.db.auctions, 0
+  for i = 1, #list do
+    local a = list[i]
+    list[i] = nil
+    if a.done >= old then n = n + 1 list[n] = a end
+  end
+end
+
+-- How auctions ended, per item: { [itemID] = { sold, cancelled, expired = counts, listed =
+-- total time listed (s, times the quantity), qty = items sold, perSale = listed / qty } }.
+-- Counting all the time listed, whatever came of it, means cancelling and reposting
+-- doesn't make an item look faster than it is.
+function ns.AuctionStats()
+  local out, now = {}, time()
+  local function Add(id, from, to, qty)
+    local s = out[id]
+    if not s then s = { sold = 0, cancelled = 0, expired = 0, listed = 0, qty = 0 } out[id] = s end
+    s.listed = s.listed + math.max(0, to - from) * (qty or 1)
+    return s
+  end
+  for _, a in ipairs(ns.db.auctions) do
+    local s = Add(a.id, a.t, a.done, a.qty)
+    s[a.how] = s[a.how] + 1
+    if a.how == "sold" then s.qty = s.qty + (a.qty or 1) end
+  end
+  for _, r in ipairs(ns.db.fees.open) do Add(r.itemID, r.t, math.min(now, r.ends), r.qty) end
+  for _, s in pairs(out) do
+    if s.qty > 0 then s.perSale = s.listed / s.qty end
+  end
+  return out
 end
 
 -- Totals: posts, cancels, deposits paid, returned, lost, still up, ended but not settled,
@@ -120,7 +224,8 @@ end
 local AH = C_AuctionHouse
 local posting, cancelling
 
-local function OnPost(location, duration, qty, isCommodity)
+-- price: what you ask per item
+local function OnPost(location, duration, qty, isCommodity, price)
   if not (ns.db and location) then return end
   local itemID = C_Item.GetItemID(location)
   if not itemID then return end
@@ -132,12 +237,13 @@ local function OnPost(location, duration, qty, isCommodity)
   posting = {
     itemID = itemID, duration = duration, t = Now(), money = GetMoney(), deposit = dep,
     auctions = isCommodity and 1 or qty,   -- a commodity stack is one auction
+    each = isCommodity and qty or 1, price = price and price > 0 and price or nil,
     created = 0, recs = {},
   }
 end
 
 local function AddPosted(p, auctionID)
-  local rec = ns.FeePosted(p.itemID, (p.deposit or 0) / p.auctions, p.duration, auctionID)
+  local rec = ns.FeePosted(p.itemID, (p.deposit or 0) / p.auctions, p.duration, auctionID, p.each, p.price)
   p.recs[#p.recs + 1] = rec
   if not p.deposit and p.auctions == 1 then
     -- The game didn't quote a deposit: take what left your bags.
@@ -208,8 +314,10 @@ if AH then
   local function Hook(name, fn)
     if AH[name] then hooksecurefunc(AH, name, function(...) pcall(fn, ...) end) end
   end
-  local function Item(location, duration, qty) OnPost(location, duration, qty, false) end
-  local function Commodity(location, duration, qty) OnPost(location, duration, qty, true) end
+  local function Item(location, duration, qty, bid, buyout)
+    OnPost(location, duration, qty, false, buyout and buyout > 0 and buyout or bid)
+  end
+  local function Commodity(location, duration, qty, price) OnPost(location, duration, qty, true, price) end
   Hook("PostItem", Item)
   Hook("PostCommodity", Commodity)
   -- (the same post again, after the game asked to confirm it)
@@ -225,7 +333,7 @@ for _, e in ipairs({ "AUCTION_HOUSE_AUCTION_CREATED", "AUCTION_MULTISELL_UPDATE"
   pcall(f.RegisterEvent, f, e)
 end
 f:SetScript("OnEvent", function(_, event, a1)
-  if event == "PLAYER_LOGIN" then ns.FeeExpire()
+  if event == "PLAYER_LOGIN" then ns.FeeExpire() ns.PruneAuctions()
   elseif event == "AUCTION_HOUSE_AUCTION_CREATED" then OnCreated(a1)
   elseif event == "AUCTION_MULTISELL_UPDATE" then OnMultisell(a1)
   elseif event == "AUCTION_CANCELED" then OnCancelled(a1)
