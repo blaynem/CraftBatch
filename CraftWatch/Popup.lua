@@ -421,6 +421,12 @@ watcher:SetScript("OnUpdate", function()
   end
 end)
 
+-- For Messages.lua, which opens the same box in its normal place.
+ns.GameChatBox, ns.ReadBox = GameChatBox, Read
+function ns.ReleaseChatBox()
+  if borrowed then pcall(borrowed.eb.ClearFocus, borrowed.eb); ReturnChatBox() end
+end
+
 local function WhisperMode(eb)
   local kind = type(eb.GetChatType) == "function" and Read(eb, "GetChatType") or nil
   if kind == nil then
@@ -624,8 +630,11 @@ local function Build()
   if not frame.TitleText then title:SetPoint("TOP", 0, -5) end
   title:SetText("CraftWatch")
 
-  local settingsBtn = SmallButton("Settings", 80, function() ns.ToggleSettings() end)
+  local settingsBtn = SmallButton("Settings", 72, function() ns.ToggleSettings() end)
   settingsBtn:SetPoint("TOPLEFT", 10, -28)
+  local messagesBtn = SmallButton("Messages", 74, function() ns.ToggleMessages() end)
+  messagesBtn:SetPoint("LEFT", settingsBtn, "RIGHT", 4, 0)
+  Tip(messagesBtn, "Your saved chat messages: click one, then press Enter to send it")
 
   -- Thread list
   local list = CreateFrame("Frame", nil, frame)

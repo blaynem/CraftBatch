@@ -57,12 +57,25 @@ Channels are picked on the Channels tab. Names match from the start, so "trade" 
 - In combat the window waits until combat ends. Quiet mode (and automatically in dungeons and raids) collects requests without sound or popup; the minimap button turns blue, and pink when someone is waiting. It's grey while paused
 - Sound, waiting for combat, opening on a whisper, auto-quiet and the minimap button can all be changed on the General tab
 
+## Saved messages
+
+For the trade messages you post often. A macro counts the hidden part of every link towards its 255 characters; a saved message only has to fit in the chat box.
+
+- Send the message once as usual, then open Messages (the button in the reply window, or `/cwatch messages`) and click "Save my last message". Links are kept
+- Click a saved message: your chat box opens with the channel and text filled in. Enter sends it, Escape cancels. Nothing is sent or repeated on its own
+- "Edit" changes the name, channel and text. Drop an item from your bags on the text to link it. For other links, change the message in the chat box, send it, then click "Use my last message"
+- Channels are found by name, so it still works when Trade's number changes
+- Each one shows when it was last sent
+- Saved per character, up to 12, since a profession link belongs to the character who made it
+- Like any channel message, your chat box stays on that channel afterwards
+
 ## Commands
 
 `/cwatch` and `/craftwatch` both work.
 
 - `/cwatch` opens or closes the reply window (or left-click the minimap button)
 - `/cwatch settings` opens settings (or right-click the minimap button)
+- `/cwatch messages` opens or closes your saved messages
 - `/cwatch channels` lists your channels and which are watched
 - `/cwatch pause` stops or resumes watching (or shift-click the minimap button)
 - `/cwatch quiet` turns quiet mode on or off: requests are collected without sound or popup

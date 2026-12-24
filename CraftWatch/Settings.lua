@@ -73,6 +73,8 @@ local function MultiBox(parent, w, h, onChange)
   return holder
 end
 
+ns.ui = { Label = Label, Button = Button, Input = Input, MultiBox = MultiBox } -- also used by Messages.lua
+
 local function SetIfIdle(edit, text)
   if not edit:HasFocus() then edit:SetText(text or "") end
 end

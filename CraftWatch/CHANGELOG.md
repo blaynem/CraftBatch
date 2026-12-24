@@ -2,6 +2,12 @@
 
 How versions work is in the [main changelog](../CHANGELOG.md). Newest first.
 
+## 0.4.0 - 2026-12-23
+
+- Saved messages: click one to put it in your chat box with the channel filled in, then press Enter to send. Open them with the Messages button or `/cwatch messages`
+- "Save my last message" saves what you just said in a channel, links included, so long messages aren't held to a macro's 255 characters
+- Edit, rename, reorder and delete them, and see when each was last sent. Saved per character
+
 ## 0.3.0 - 2026-12-23
 
 - "Done" is now "Sold" or "No sale", so you can see how many chats end in a sale. Click the status of a finished chat to switch it

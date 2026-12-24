@@ -348,11 +348,12 @@ function ns.CheckLine(text, sender, channelName, guid, test)
 end
 
 local function OnChannel(text, sender, channelName, zoneChannelID, baseName, guid)
-  if ns.db.settings.paused then return end
   text, sender = Str(text), Str(sender)
   if not (text and sender) then return end
   local base = Str(baseName) or Str(channelName)
   if not base then return end
+  if ns.OnMyMessage and IsMe(sender, guid) then ns.OnMyMessage(text, base) end
+  if ns.db.settings.paused then return end
   local channel = Str(channelName) or base
   local matched = ns.ChannelWatched(base) and ns.CheckLine(text, sender, channel, guid)
   -- Not a request: still note it if it's someone you're in the middle of a craft with.
@@ -414,6 +415,7 @@ local function Help()
   Print("commands:")
   print("  /cwatch - open or close the reply window")
   print("  /cwatch settings - recipes, keywords, channels, greeting")
+  print("  /cwatch messages - your saved chat messages")
   print("  /cwatch channels - list your channels and which are watched")
   print("  /cwatch pause - stop or resume watching")
   print("  /cwatch quiet - collect requests without sound or popup")
@@ -429,6 +431,8 @@ SlashCmdList.CRAFTWATCH = function(msg)
     ns.TogglePopup()
   elseif cmd == "settings" or cmd == "config" or cmd == "options" then
     ns.ToggleSettings()
+  elseif cmd == "messages" or cmd == "msg" then
+    ns.ToggleMessages()
   elseif cmd == "channels" then
     Print("your channels (watched ones in green):")
     for _, c in ipairs(ns.JoinedChannels()) do

@@ -2,7 +2,7 @@
 ## Title: CraftWatch
 ## Notes: Watches Trade and other channels for people asking for your tagged recipes, and opens a reply window. Never sends anything on its own.
 ## Author: blayn
-## Version: 0.3.0
+## Version: 0.4.0
 ## SavedVariables: CraftWatchDB
 ## IconTexture: Interface\Icons\Trade_LeatherWorking
 
@@ -15,4 +15,5 @@ Matcher.lua
 Core.lua
 Popup.lua
 Settings.lua
+Messages.lua
 Minimap.lua

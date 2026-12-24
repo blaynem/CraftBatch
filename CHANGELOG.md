@@ -7,13 +7,14 @@ Each addon has its own version and its own changelog. This page is the summary.
 | Addon | Version | Date | Changelog |
 | --- | --- | --- | --- |
 | CraftBatch | 0.3.0 | 2026-12-22 | [CraftBatch/CHANGELOG.md](CraftBatch/CHANGELOG.md) |
-| CraftWatch | 0.3.0 | 2026-12-23 | [CraftWatch/CHANGELOG.md](CraftWatch/CHANGELOG.md) |
+| CraftWatch | 0.4.0 | 2026-12-23 | [CraftWatch/CHANGELOG.md](CraftWatch/CHANGELOG.md) |
 | GearStash | 0.1.0 | 2026-12-22 | [GearStash/CHANGELOG.md](GearStash/CHANGELOG.md) |
 
 ## All releases
 
 | Date | Addon | Version | What changed |
 | --- | --- | --- | --- |
+| 2026-12-23 | CraftWatch | 0.4.0 | Saved chat messages: click one, then Enter to send |
 | 2026-12-23 | CraftWatch | 0.3.0 | Sold / No sale buttons, and how many chats end in a sale |
 | 2026-12-22 | CraftBatch | 0.3.0 | Cost on the sell tab, alt counts in the plan, stock buttons, TSM removed |
 | 2026-12-22 | CraftWatch | 0.2.0 | First version in this repo |
