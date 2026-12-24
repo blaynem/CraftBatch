@@ -435,8 +435,9 @@ local function OnTradeComplete()
   for itemID, qty in pairs(t.items) do
     local n = ns.db.stock[itemID] and ns.RemoveStock(itemID, qty) or 0
     if n > 0 then
-      ns.Print(string.format("traded %s x%d: taken out of stock (no sale logged). The + button in Stock puts it back.",
-        ns.ItemName(itemID, ns.db.stock[itemID].name), n))
+      ns.Print(string.format("traded %s x%d: taken out of stock (no sale logged).%s",
+        ns.ItemName(itemID, ns.db.stock[itemID].name), n,
+        ns.StockQty(itemID) > 0 and " The + button in Stock puts it back." or ""))
     end
   end
 end

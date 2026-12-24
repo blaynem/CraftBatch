@@ -46,7 +46,8 @@ Channels are picked on the Channels tab. Names match from the start, so "trade" 
 - One conversation per person: their request, then your whispers back and forth. The list holds 13; finished ones and the oldest unanswered requests drop off first
 - Item links show their tooltip when you hover them; shift-click one in the window while you're typing to put it in the reply box
 - The message box starts with your greeting ("yo, i can make that"); change it on the General tab
-- Each conversation has a status you click through: New, Talking, Waiting on mats, Ready (right-click goes back). "Done" moves it to the bottom, and the button then turns into "Remove", which deletes it
+- Each conversation has a status you click through: New, Talking, Waiting on mats, Ready (right-click goes back). "Sold" or "No sale" finishes it and moves it to the bottom, where you can click its status to switch between the two, or "Remove" it
+- The bottom of the window shows how many chats ended in a sale in the last 7 days; hover it for today and all time. Only chats where you both whispered count, and removing a conversation keeps its result. A "thanks!" within 30 minutes is still the same chat; after that, or with a new request, it counts as a new one. Ignoring someone mid-chat counts as no sale
 - Someone you're already talking to doesn't ping you again when they repost, and a quiet "seen in Trade" note shows up when they post in chat
 - The list shows how long ago each one was active; new requests older than 20 minutes are greyed out
 - Coming back from AFK prints how many people reached out

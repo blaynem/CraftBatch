@@ -2,6 +2,17 @@
 
 How versions work is in the [main changelog](../CHANGELOG.md). Newest first.
 
+## Unreleased
+
+### Added
+
+- "Customer's mats" button on traded sales, for crafts where they gave you the mats and tipped you. The mats no longer count as your cost. Works on old sales, and can be undone
+- "Show older sales" at the bottom of Sales, which used to stop at the newest 200
+
+### Fixed
+
+- Items you take down to 0 in Stock disappear right away instead of after a reload
+
 ## 0.3.0 - 2026-12-22
 
 Covers everything since 0.2.0. The changes landed between 2026-12-16 and 2026-12-19, while the addon still said 0.2.0.

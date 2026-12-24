@@ -94,6 +94,10 @@ local function GetRow()
     r.plus:SetSize(20, 18)
     r.plus:SetText("+")
     r.plus:SetPoint("LEFT", 214, 0)
+    -- Button in the details of a row (traded sales)
+    r.action = CreateFrame("Button", nil, r, "UIPanelButtonTemplate")
+    r.action:SetSize(130, 18)
+    r.action:SetPoint("LEFT", 58, 0)
     -- Line through the name (finished plan entries)
     r.strike = r:CreateTexture(nil, "OVERLAY", nil, 7)
     r.strike:SetColorTexture(0.8, 0.8, 0.8, 0.9)
@@ -129,6 +133,7 @@ local function GetRow()
   r.toggle:Hide()
   r.minus:Hide()
   r.plus:Hide()
+  r.action:Hide()
   r.strike:Hide()
   r.strike:ClearAllPoints()
   r.strike:SetPoint("LEFT", r.cols[1], "LEFT", -1, 0)
@@ -297,6 +302,7 @@ local function BatchTotals(b)
     usedCost = usedCost + c.matCost - (c.usedCost or 0)
     crafted = crafted + c.qty - (c.usedQty or 0)
   end
+  usedCost = usedCost - (b.sold.customerMats or 0)   -- not your materials
   local net = b.sold.gross - b.sold.cut
   return spent, usedCost, crafted, net, net - b.sold.matCost
 end
@@ -419,18 +425,13 @@ local function StockView()
   local any = false
   for _, e in ipairs(SortedByName(ns.db.stock)) do
     local qty, unit = ns.StockQty(e.id)
-    if qty > 0 or ns.stockTouched[e.id] then
+    if qty > 0 then
       any = true
       local market = ns.MarketPrice(e.id)
       local unknown = false
       for _, lot in ipairs(e.v.lots) do unknown = unknown or lot.unk end
-      local r
-      if qty == 0 then   -- emptied this session: still listed so + can put it back
-        r = AddRow(e.id, Grey(e.name), Grey("0"), Grey("-"), Grey("-"), market and M(market) or Grey("-"), Grey("-"))
-      else
-        r = AddRow(e.id, e.name, qty, Cost(unit, unknown), Cost(unit * qty, unknown), market and M(market) or Grey("-"),
-          market and ProfitColor(ns.AfterCut(market) - unit) or Grey("-"))
-      end
+      local r = AddRow(e.id, e.name, qty, Cost(unit, unknown), Cost(unit * qty, unknown), market and M(market) or Grey("-"),
+        market and ProfitColor(ns.AfterCut(market) - unit) or Grey("-"))
       StockButtons(r, e.id)
       if Expandable(r, "stock:" .. e.id) then
         local acc = {}
@@ -442,9 +443,22 @@ local function StockView()
   if not any then AddText(Grey("  Nothing tracked.")) end
 end
 
+-- Button to say whose materials a traded item was made with.
+local function CustomerMatsButton(s)
+  local tip = s.customerMats ~= nil
+  local r = AddDetailText(Grey(tip and "Made with the customer's mats, the money is a tip." or "Click if they gave you the mats and the money was a tip."))
+  r.cols[1]:SetPoint("LEFT", 196, 0)
+  r.cols[1]:SetWidth(WIDTH - 260)
+  r.action:SetText(tip and "Used my mats" or "Customer's mats")
+  r.action:SetScript("OnClick", function() ns.SetCustomerMats(s, not tip) end)
+  r.action:Show()
+end
+
+local SALES_PAGE = 200
+local salesShown = SALES_PAGE   -- "Show older" adds another page
 local function SalesView()
   local sales = ns.db.sales
-  AddText(Gold("SALES") .. Grey("   (newest first, logged when you collect the AH mail or trade an item for money)"))
+  AddText(Gold("SALES") .. Grey("   (newest first; open a trade to mark it as a tip made with the customer's mats)"))
   if #sales == 0 then AddText(Grey("  No sales logged yet.")) return end
   local total = 0
   for _, r in ipairs(sales) do total = total + r.profit end
@@ -452,24 +466,34 @@ local function SalesView()
   AddText("Total profit: " .. ProfitColor(total) .. (lost > 0
     and ("     " .. Color("ff4444", "Lost deposits: " .. M(lost)) .. "     After AH losses: " .. ProfitColor(total - lost)) or ""))
   AddHeader("Item", "Qty", "Sold for", "Net", "Mats", "Profit")
-  for i = #sales, math.max(1, #sales - 199), -1 do
+  local first = math.max(1, #sales - salesShown + 1)
+  for i = #sales, first, -1 do
     local s = sales[i]
     local traded = s.via == "trade"
-    local how = traded and ("Traded" .. (s.buyer and (" to " .. s.buyer) or "")) or "Sold"
+    local tip = s.customerMats ~= nil   -- made with the customer's materials
+    local how = traded and ((tip and "Tip" or "Traded") .. (s.buyer and ((tip and " from " or " to ") .. s.buyer) or "")) or "Sold"
     local cutText = traded and "no AH cut" or ("AH cut " .. M(s.cut))
-    local r = AddRow(s.itemID, ns.ItemName(s.itemID, s.name), s.qty, M(s.gross), M(s.net), Cost(s.matCost, s.unknown), ProfitColor(s.profit))
+    local r = AddRow(s.itemID, ns.ItemName(s.itemID, s.name), s.qty, M(s.gross), M(s.net),
+      tip and Grey("customer's") or Cost(s.matCost, s.unknown), ProfitColor(s.profit))
     r.tip = {
       " ",
       how .. " " .. date("%m/%d %H:%M", s.t),
-      string.format("Mats %s ea  |  %s", M(s.unitMatCost), cutText),
+      tip and "Made with the customer's mats" or string.format("Mats %s ea  |  %s", M(s.unitMatCost), cutText),
     }
-    if s.untracked then r.tip[#r.tip + 1] = Grey(string.format("%d not in tracked stock: costed at the last known material cost.", s.untracked)) end
+    if s.untracked and not tip then r.tip[#r.tip + 1] = Grey(string.format("%d not in tracked stock: costed at the last known material cost.", s.untracked)) end
     if Expandable(r, "sale:" .. i .. ":" .. s.t) then
       AddDetailText(string.format("%s %s     Sold for %s     %s     Net %s",
         how, date("%m/%d %H:%M", s.t), M(s.gross), cutText, M(s.net)))
-      ReagentDetails(s.reagents, s.qty)
+      if not tip then ReagentDetails(s.reagents, s.qty) end
+      if traded then CustomerMatsButton(s) end
       AddDetailText("Profit: " .. ProfitColor(s.profit) .. string.format("   (%s ea)", M(s.profit / s.qty)))
     end
+  end
+  if first > 1 then
+    Clickable(AddText(Gold(string.format("Show older sales (%d more)", first - 1))), function()
+      salesShown = salesShown + SALES_PAGE
+      ns.Refresh()
+    end)
   end
 end
 

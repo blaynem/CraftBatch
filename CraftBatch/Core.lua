@@ -371,9 +371,9 @@ function ns.StockQty(itemID)
 end
 
 -- Take units out of stock without logging a sale (traded away, or the - button), oldest
--- first like a sale. They are kept in s.removed so + can put them back. Returns how many.
+-- first like a sale. They are kept in s.removed so + can put them back
+-- (while the item is still listed: at 0 it leaves the Stock view). Returns how many.
 local MAX_REMOVED = 20
-ns.stockTouched = {}   -- items taken out this session: the Stock view keeps them listed at 0
 function ns.RemoveStock(itemID, qty)
   local s = ns.db.stock[itemID]
   if not s then return 0 end
@@ -391,7 +391,6 @@ function ns.RemoveStock(itemID, qty)
     if lot.qty <= 0 then table.remove(s.lots, 1) end
   end
   while #s.removed > MAX_REMOVED do table.remove(s.removed, 1) end
-  ns.stockTouched[itemID] = true
   ns.Refresh()
   return (qty or 1) - left
 end
@@ -482,9 +481,10 @@ function ns.RecordSale(itemID, name, qty, gross, cut, via, buyer)
   if left > 0 then Take(lastBatch or fallbackBatch, left, lastUnit or fallbackUnit) end
 
   local net = gross - (cut or 0)
-  local batchIDs = {}
+  local batchIDs, batchCosts = {}, {}
   for id, p in pairs(perBatch) do
     batchIDs[#batchIDs + 1] = id
+    batchCosts[id] = p.cost
     local b = ns.db.batches[id]
     if b then
       local share = p.qty / qty
@@ -501,6 +501,7 @@ function ns.RecordSale(itemID, name, qty, gross, cut, via, buyer)
     gross = gross, cut = cut or 0, net = net,
     matCost = matCost, unitMatCost = matCost / qty, profit = net - matCost,
     batches = table.concat(batchIDs, ","),
+    batchCosts = batchCosts,                          -- [batchID] = its share of matCost
     via = via, buyer = buyer,
     untracked = untracked > 0 and untracked or nil,   -- units sold beyond the tracked stock
     unknown = unknown or nil,                         -- a material had no known price
@@ -514,6 +515,34 @@ function ns.RecordSale(itemID, name, qty, gross, cut, via, buyer)
   end
   ns.Refresh()
   return true
+end
+
+-- Mark a traded sale as made with the customer's materials (the money was a tip), or undo
+-- that. The craft was costed as if the materials were yours: take that cost out of the sale
+-- and its batches. It is kept in sale.customerMats so it can be put back.
+function ns.SetCustomerMats(sale, on)
+  if sale.via ~= "trade" or (sale.customerMats ~= nil) == on then return end
+  local cost = on and sale.matCost or sale.customerMats
+  local costs = sale.batchCosts
+  if not costs then   -- logged before the split was kept: share it evenly
+    local ids = {}
+    for id in tostring(sale.batches or ""):gmatch("%d+") do ids[#ids + 1] = tonumber(id) end
+    costs = {}
+    for _, id in ipairs(ids) do costs[id] = cost / #ids end
+  end
+  for id, c in pairs(costs) do
+    local b = ns.db.batches[id]
+    if b then
+      local change = on and c or -c
+      b.sold.matCost = b.sold.matCost - change
+      b.sold.customerMats = (b.sold.customerMats or 0) + change
+    end
+  end
+  sale.customerMats = on and cost or nil
+  sale.matCost = on and 0 or cost
+  sale.unitMatCost = sale.matCost / sale.qty
+  sale.profit = sale.net - sale.matCost
+  ns.Refresh()
 end
 
 ---------------------------------------------------------------------------

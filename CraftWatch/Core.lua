@@ -54,6 +54,7 @@ function ns.InitDB()
   db.channels = db.channels or { ["trade"] = true, ["general"] = true } -- lower-case name prefixes
   db.ignorePlayers = db.ignorePlayers or {} -- [lower-case first name or full sender] = true
   db.threads = db.threads or {}     -- see Popup.lua
+  db.sales = db.sales or {}         -- how finished chats ended, see Popup.lua
   db.minimap = db.minimap or {}     -- LibDBIcon position / hide
   db.settings = db.settings or {}
   local s = db.settings

@@ -7,6 +7,7 @@ local MAX_THREADS, MAX_LINES = 13, 80
 local REALERT_SECS = 600   -- a repost from the same person within this time doesn't ping again
 local SEEN_SECS = 600      -- at most one "seen in Trade" line per thread in this time
 local OLD_SECS = 1200      -- new requests older than this are greyed out
+local NEW_CHAT_SECS = 1800 -- a finished chat picked up again after this long counts as a new one
 local frame, msgs, box, header, sub, empty
 local selected      -- thread table
 local pending       -- show after combat
@@ -21,6 +22,11 @@ local STATUS = {
   waiting = { "Waiting on mats", "|cffff9933" },
   ready = { "Ready", "|cff40ff40" },
   done = { "Done", "|cff808080" },
+}
+-- How a finished chat ended. Ones finished before 0.3.0 have no outcome and show as Done.
+local OUTCOME = {
+  sold = { "Sold", "|cff40ff40" },
+  nosale = { "No sale", "|cffb0b0b0" },
 }
 local CYCLE = { "new", "talking", "waiting", "ready" }
 
@@ -112,6 +118,66 @@ local function Ordered()
   return out
 end
 
+local function StatusOf(t)
+  return (t.status == "done" and OUTCOME[t.outcome]) or STATUS[t.status] or STATUS.new
+end
+
+---------------------------------------------------------------------------
+-- Sales: one record per finished chat, kept apart from the threads so the numbers survive
+-- Remove and the thread limit.
+-- ns.db.sales = { { id, at, who, key, what, sold }, ... }   t.saleId = this chat's record
+---------------------------------------------------------------------------
+-- A real chat: whispers both ways since this round of it began.
+local function Talked(t)
+  local since, got, sent = t.roundAt or 0, false, false
+  for _, l in ipairs(t.lines) do
+    if l.at >= since then
+      if l.kind == "in" then got = true elseif l.kind == "out" then sent = true end
+    end
+  end
+  return got and sent
+end
+
+local function SaleOf(t)
+  if not t.saleId then return nil end
+  local sales = ns.db.sales
+  for i = #sales, 1, -1 do
+    if sales[i].id == t.saleId then return sales[i] end
+  end
+end
+
+-- Saves how this chat ended. Marking the same chat again corrects its record.
+local function RecordSale(t, sold, at)
+  if t.test then return end
+  local rec = SaleOf(t)
+  if rec then rec.sold = sold return end
+  if not Talked(t) then return end
+  ns.db.saleSeq = (ns.db.saleSeq or 0) + 1
+  t.saleId = ns.db.saleSeq
+  table.insert(ns.db.sales, { id = t.saleId, at = at or time(), who = t.target, key = t.entryKey,
+    what = t.entryKey and ns.EntryName(t.entryKey) or nil, sold = sold })
+end
+
+-- The same person, but a new piece of business: its outcome counts separately.
+local function NewRound(t)
+  t.roundAt, t.saleId, t.outcome = time(), nil, nil
+end
+
+-- Sold and finished chats since a time.
+local function SalesSince(since)
+  local sold, total = 0, 0
+  for _, r in ipairs(ns.db.sales) do
+    if r.at >= since then
+      total = total + 1
+      if r.sold then sold = sold + 1 end
+    end
+  end
+  return sold, total
+end
+ns.SalesSince = SalesSince
+
+local function Percent(sold, total) return math.floor(sold / total * 100 + 0.5) .. "%" end
+
 local function Age(secs)
   if secs < 60 then return "now" end
   if secs < 3600 then return math.floor(secs / 60) .. "m" end
@@ -187,10 +253,22 @@ local function DrawHeader()
   local why = WhyText(selected)
   sub:SetText(string.format("asked for |cffffd100%s|r in %s%s", what, ShortChannel(selected.channel),
     why and ("  |cff808080(" .. why .. ")|r") or ""))
-  local st = STATUS[selected.status] or STATUS.new
+  local st = StatusOf(selected)
   frame.status:SetText(st[2] .. st[1] .. "|r")
-  frame.status:SetShown(selected.status ~= "done")
-  frame.closeThread:SetText(selected.status == "done" and "Remove" or "Done")
+  local done = selected.status == "done"
+  frame.sold:SetShown(not done)
+  frame.noSale:SetShown(not done)
+  frame.remove:SetShown(done)
+  frame.ignore:ClearAllPoints()
+  frame.ignore:SetPoint("RIGHT", done and frame.remove or frame.sold, "LEFT", -4, 0)
+end
+
+local function DrawStats()
+  local sold, total = SalesSince(time() - 7 * 86400)
+  frame.stats.text:SetText(total == 0 and "Last 7 days: no finished chats yet"
+    or string.format("Last 7 days: |cffffffff%d sold|r of %d chat%s (%s)", sold, total, total == 1 and "" or "s",
+      Percent(sold, total)))
+  frame.stats:SetWidth(math.max(frame.stats.text:GetStringWidth() or 0, 60))
 end
 
 local function DrawList()
@@ -200,10 +278,10 @@ local function DrawList()
     local row, t = rows[i], ordered[i]
     if t then
       row.thread = t
-      local st = STATUS[t.status] or STATUS.new
+      local st = StatusOf(t)
       local faded = t.status == "done" or (t.status == "new" and now - (t.updated or now) > OLD_SECS)
       row.text:SetText((t.unread and "|cffff80ff* |r" or "") .. (faded and ("|cff808080" .. t.name .. "|r") or NameText(t)))
-      row.age:SetText(st[2] .. (t.status == "new" and "" or (st[1]:match("^%S+") .. " ")) .. "|r|cff808080"
+      row.age:SetText(st[2] .. (t.status == "new" and "" or ((t.status == "waiting" and "Waiting" or st[1]) .. " ")) .. "|r|cff808080"
         .. Age(now - (t.updated or now)) .. "|r")
       row.sel:SetShown(t == selected)
       row:Show()
@@ -238,9 +316,10 @@ local function Redraw()
   DrawHeader()
   DrawMessages()
   DrawEmpty()
+  DrawStats()
   local on = selected ~= nil
-  for _, w in ipairs({ box, frame.closeThread, frame.ignore, frame.notRequest, msgs }) do w:SetShown(on) end
-  if not on then frame.status:Hide() end
+  for _, w in ipairs({ box, frame.status, frame.ignore, frame.notRequest, msgs }) do w:SetShown(on) end
+  if not on then frame.sold:Hide(); frame.noSale:Hide(); frame.remove:Hide() end
   if on and shownDraft ~= selected then box:SetText(selected.draft or "") end
   shownDraft = on and selected or nil
 end
@@ -480,7 +559,7 @@ end
 local function Tip(widget, text)
   widget:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_TOP")
-    GameTooltip:SetText(text, 1, 1, 1, 1, true)
+    GameTooltip:SetText(type(text) == "function" and text() or text, 1, 1, 1, 1, true)
     GameTooltip:Show()
   end)
   widget:SetScript("OnLeave", GameTooltip_Hide)
@@ -494,8 +573,25 @@ local function SmallButton(text, w, onClick)
   return b
 end
 
+-- Sold / No sale: finish the chat and save how it ended.
+local function Finish(outcome)
+  local t = selected
+  if not t then return end
+  t.status, t.outcome, t.unread = "done", outcome, nil
+  RecordSale(t, outcome == "sold")
+  Touch(t)
+  Redraw()
+  Changed()
+end
+
 local function CycleStatus(dir)
   if not selected then return end
+  if selected.status == "done" then
+    selected.outcome = selected.outcome == "sold" and "nosale" or "sold"
+    RecordSale(selected, selected.outcome == "sold", selected.updated)
+    Redraw()
+    return
+  end
   local i = 1
   for k, s in ipairs(CYCLE) do if s == selected.status then i = k end end
   i = ((i - 1 + dir) % #CYCLE) + 1
@@ -505,7 +601,7 @@ end
 
 local function Build()
   frame = CreateFrame("Frame", "CraftWatchFrame", UIParent, "BasicFrameTemplateWithInset")
-  frame:SetSize(600, 390)
+  frame:SetSize(600, 408)
   frame:SetPoint("CENTER", 0, 120)
   frame:SetMovable(true)
   frame:EnableMouse(true)
@@ -534,7 +630,7 @@ local function Build()
   -- Thread list
   local list = CreateFrame("Frame", nil, frame)
   list:SetPoint("TOPLEFT", 10, -52)
-  list:SetPoint("BOTTOMLEFT", 10, 10)
+  list:SetPoint("BOTTOMLEFT", 10, 28)
   list:SetWidth(150)
   for i = 1, MAX_THREADS do
     local row = CreateFrame("Button", nil, list)
@@ -564,28 +660,51 @@ local function Build()
   divider:SetPoint("BOTTOMLEFT", list, "BOTTOMRIGHT", 4, 0)
   divider:SetWidth(1)
 
-  -- Top-right: Done / Remove, Ignore
-  frame.closeThread = SmallButton("Done", 64, function()
-    if not selected then return end
-    if selected.status == "done" then ns.CloseThread(selected) else
-      selected.status = "done"
-      selected.unread = nil
-      Touch(selected)
-      Redraw()
-      Changed()
+  -- Bottom: how many chats ended in a sale
+  local stats = CreateFrame("Frame", nil, frame)
+  frame.stats = stats
+  stats:SetPoint("BOTTOMLEFT", 16, 9)
+  stats:SetSize(200, 14)
+  stats:EnableMouse(true)
+  stats.text = stats:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+  stats.text:SetPoint("LEFT")
+  stats:SetScript("OnEnter", function(self)
+    local midnight = date("*t")
+    midnight.hour, midnight.min, midnight.sec = 0, 0, 0
+    GameTooltip:SetOwner(self, "ANCHOR_TOP")
+    GameTooltip:SetText("Chats that ended in a sale", 1, 0.82, 0)
+    for _, p in ipairs({ { "Today", time(midnight) }, { "Last 7 days", time() - 7 * 86400 }, { "All time", 0 } }) do
+      local sold, total = SalesSince(p[2])
+      GameTooltip:AddDoubleLine(p[1], total == 0 and "none yet"
+        or string.format("%d of %d   %s", sold, total, Percent(sold, total)), 1, 1, 1, 1, 1, 1)
     end
+    GameTooltip:AddLine("Counts chats marked Sold or No sale where you both whispered.", 0.6, 0.6, 0.6, true)
+    GameTooltip:Show()
   end)
-  frame.closeThread:SetPoint("TOPRIGHT", -10, -28)
-  Tip(frame.closeThread, "Done: mark this finished (it moves to the bottom of the list).\nRemove: delete a finished conversation.")
+  stats:SetScript("OnLeave", GameTooltip_Hide)
+
+  -- Top-right: Ignore, then Sold + No sale (Remove once finished)
+  frame.noSale = SmallButton("No sale", 64, function() Finish("nosale") end)
+  frame.noSale:SetPoint("TOPRIGHT", -10, -28)
+  Tip(frame.noSale, "Finished without a sale (it moves to the bottom of the list)")
+  frame.sold = SmallButton("Sold", 56, function() Finish("sold") end)
+  frame.sold:SetPoint("RIGHT", frame.noSale, "LEFT", -4, 0)
+  Tip(frame.sold, "Finished with a sale (it moves to the bottom of the list)")
+  frame.remove = SmallButton("Remove", 64, function()
+    if selected and selected.status == "done" then ns.CloseThread(selected) end
+  end)
+  frame.remove:SetPoint("TOPRIGHT", -10, -28)
+  Tip(frame.remove, "Delete this finished conversation. Its result stays in your numbers.")
 
   frame.ignore = SmallButton("Ignore", 64, function()
     if not selected or selected.test then return end
     ns.db.ignorePlayers[selected.target:lower()] = true
     ns.Print(selected.name .. "'s requests will be skipped (undo in Settings > General).")
+    if selected.status ~= "done" and not selected.saleId then RecordSale(selected, false) end
     ns.CloseThread(selected)
     if ns.RefreshSettings then ns.RefreshSettings() end
   end)
-  frame.ignore:SetPoint("RIGHT", frame.closeThread, "LEFT", -4, 0)
+  frame.ignore:SetPoint("RIGHT", frame.sold, "LEFT", -4, 0)
   Tip(frame.ignore, "Skip this person's requests from now on")
 
   -- Header: name, why it matched
@@ -604,7 +723,13 @@ local function Build()
   frame.status = SmallButton("New", 130, function(_, button) CycleStatus(button == "RightButton" and -1 or 1) end)
   frame.status:RegisterForClicks("LeftButtonUp", "RightButtonUp")
   frame.status:SetPoint("TOPLEFT", list, "TOPRIGHT", 12, -16)
-  Tip(frame.status, "Where this craft is at. Left-click: next step. Right-click: back.\nNew > Talking > Waiting on mats > Ready")
+  Tip(frame.status, function()
+    if selected and selected.status == "done" then
+      return "How this chat ended. Click to switch between Sold and No sale."
+        .. ((selected.test or SaleOf(selected) or Talked(selected)) and "" or "\nNot in your numbers: you haven't both whispered.")
+    end
+    return "Where this craft is at. Left-click: next step. Right-click: back.\nNew > Talking > Waiting on mats > Ready"
+  end)
 
   frame.notRequest = SmallButton("Not a request", 110, function() ns.NotARequest(selected) end)
   frame.notRequest:SetPoint("LEFT", frame.status, "RIGHT", 6, 0)
@@ -613,7 +738,7 @@ local function Build()
   -- Messages, with hoverable links
   msgs = CreateFrame("ScrollingMessageFrame", nil, frame)
   msgs:SetPoint("TOPLEFT", list, "TOPRIGHT", 14, -44)
-  msgs:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -12, 44)
+  msgs:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -12, 62)
   msgs:SetFontObject(ChatFontNormal)
   msgs:SetJustifyH("LEFT")
   msgs:SetFading(false)
@@ -815,6 +940,7 @@ function ns.OnRequest(req)
           draft = ns.db.settings.greeting or "", test = req.test }
   end
   local reopened = t.status == "done"
+  if reopened or t.saleId then NewRound(t) end
   if reopened then t.status = "new"; t.draft = ns.db.settings.greeting or "" end
   t.status = t.status or "new"
   t.entryKey = req.key or t.entryKey
@@ -861,6 +987,11 @@ function ns.OnWhisper(who, text, outgoing, guid)
   local t = FindThread(who)
   if not t then return end
   if not outgoing then t.class = ns.ClassOf(guid) or t.class end
+  -- A "thanks!" right after the sale is still that chat; much later it's a new one.
+  if (t.status == "done" or t.saleId) and time() - (t.updated or 0) > NEW_CHAT_SECS then
+    NewRound(t)
+    if t.status == "done" then t.status = "talking" end
+  end
   AddLine(t, outgoing and "out" or "in", text)
   Touch(t)
   if outgoing then

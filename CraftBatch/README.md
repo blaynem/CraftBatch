@@ -78,6 +78,8 @@ Open an item to see what you paid for its mats, next to what they cost now:
 
 Every sale, what the mats cost, and the profit. Click a row to see the breakdown.
 
+If you crafted something with the customer's mats and got a tip, open that trade and click **Customer's mats**. The mats stop counting as your cost. Click again to undo.
+
 ![A sale opened to show the AH cut, materials and profit](screenshots/sale-breakdown.png)
 
 ### AH Costs
@@ -125,7 +127,7 @@ Deposits paid, returned, and lost for good from cancelled or expired auctions. A
 - Crafts that don't make an item (like enchants) aren't tracked.
 - If you sell, trade, or use up mats without crafting them, their tooltip still counts them as unused. The shopping list isn't affected, it looks at what you really have.
 - Trading one kind of crafted item for only gold is logged as a sale. If the trade has anything else mixed in, the items are just removed from your stock.
-- Crafting for tips with someone else's mats isn't handled yet.
+- Crafting with a customer's mats still counts as using yours until you mark the trade with **Customer's mats**. If your tracked mats run out early because of it, later crafts use the AH price.
 - This is made for WoW Forever. It isn't built for Retail or Classic.
 
 ## Found a bug?
