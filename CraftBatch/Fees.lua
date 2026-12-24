@@ -9,8 +9,8 @@
 --
 -- How each auction ended is kept for KEEP in db.auctions, to learn how fast things sell and
 -- at what price: { id = itemID, qty, price = per item, t = posted, ends, done, how }, where
--- how is "sold", "cancelled" or "expired" (with dep, the deposit lost). A stack that sells in
--- parts gives one per part.
+-- how is "sold", "cancelled" or "expired". dep = deposit lost on it (kept since
+-- db.depSince). A stack that sells in parts gives one per part.
 
 local ADDON, ns = ...
 
@@ -38,9 +38,12 @@ end
 -- Ledger
 ---------------------------------------------------------------------------
 -- Keep how an open auction (or `qty` of it) ended.
+-- Returns the record.
 local function LogAuction(rec, how, done, qty, price)
-  table.insert(ns.db.auctions, { id = rec.itemID, qty = qty or rec.qty, price = price or rec.price,
-    t = rec.t, ends = rec.ends, done = done, how = how })
+  local a = { id = rec.itemID, qty = qty or rec.qty, price = price or rec.price,
+    t = rec.t, ends = rec.ends, done = done, how = how }
+  table.insert(ns.db.auctions, a)
+  return a
 end
 
 -- qty: items in this auction, price: what you asked per item.
@@ -74,7 +77,8 @@ function ns.FeeCancelled(auctionID, itemID, cancelCost)
   local e = Entry(itemID)
   e.cancels = e.cancels + 1
   e.lost = e.lost + (rec and rec.dep or 0) + (cancelCost or 0)
-  if rec then LogAuction(rec, "cancelled", time()) else e.unknown = e.unknown + 1 end
+  if rec then LogAuction(rec, "cancelled", time()).dep = rec.dep + (cancelCost or 0)
+  else e.unknown = e.unknown + 1 end
   ns.Refresh()
 end
 
@@ -101,16 +105,16 @@ local function SoldAfterAll(itemName, refund, sale, unit)
     if a.how == "expired" and sale.mailed >= a.t - 300 and sale.mailed <= a.ends + MAIL_DELAY
       and (not a.price or math.abs(a.price - unit) < 1) and IsNamed(a.id, itemName) then
       local e, dep = ns.db.fees.items[a.id], a.dep or 0
-      local back = math.min(refund, dep)
+      local back, lost = math.min(refund, dep), nil
       e.back, e.lost = e.back + back, e.lost - back
       if a.qty and a.qty > sale.qty then   -- only part of the stack sold
         a.qty, a.dep = a.qty - sale.qty, dep - back
       else
-        e.expired = e.expired - 1
+        e.expired, lost = e.expired - 1, dep - back
         table.remove(list, i)
       end
       table.insert(list, { id = a.id, qty = sale.qty, price = unit, t = a.t, ends = a.ends,
-        done = math.max(a.t, sale.mailed), how = "sold" })
+        done = math.max(a.t, sale.mailed), how = "sold", dep = lost })
       return true
     end
   end
@@ -138,7 +142,7 @@ function ns.FeeSold(itemName, refund, sale)
   end
   if not best then return end   -- posted before tracking started
   local rec, e = best.rec, best.e
-  LogAuction(rec, "sold", math.max(rec.t, sale.mailed or time()), sale.qty, unit)
+  local a = LogAuction(rec, "sold", math.max(rec.t, sale.mailed or time()), sale.qty, unit)
   local back = math.min(refund, rec.dep)
   e.back = e.back + back
   rec.dep = rec.dep - back
@@ -149,7 +153,7 @@ function ns.FeeSold(itemName, refund, sale)
     over = rec.qty <= 0
   end
   if over then
-    e.lost = e.lost + rec.dep
+    e.lost, a.dep = e.lost + rec.dep, rec.dep
     table.remove(open, best.i)
   end
   ns.Refresh()
@@ -163,8 +167,7 @@ function ns.FeeExpire()
     if now - r.ends > EXPIRE_AFTER then
       local e = Entry(r.itemID)
       e.expired, e.lost = e.expired + 1, e.lost + r.dep
-      LogAuction(r, "expired", r.ends)
-      ns.db.auctions[#ns.db.auctions].dep = r.dep
+      LogAuction(r, "expired", r.ends).dep = r.dep
       table.remove(open, i)
     end
   end

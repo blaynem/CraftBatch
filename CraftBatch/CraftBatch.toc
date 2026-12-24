@@ -2,7 +2,7 @@
 ## Title: CraftBatch
 ## Notes: Track AH material purchases, crafting costs and sale profit per work batch.
 ## Author: blayn
-## Version: 0.4.0
+## Version: 0.5.0
 ## SavedVariables: CraftBatchDB
 ## OptionalDeps: Auctionator
 ## IconTexture: Interface\Icons\INV_Misc_Coin_01
@@ -13,4 +13,5 @@ Tracking.lua
 Fees.lua
 Plan.lua
 SellTab.lua
+Graphs.lua
 UI.lua

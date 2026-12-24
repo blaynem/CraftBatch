@@ -818,12 +818,32 @@ local function RefreshSide()
   sideChild.empty:SetShown(n == 0)
 end
 
+-- Show a button as the open tab: lit up, with a gold line along the bottom.
+function ns.MarkTab(b, open)
+  if not b.line then
+    b.line = b:CreateTexture(nil, "OVERLAY")
+    b.line:SetColorTexture(1, 0.82, 0, 1)
+    b.line:SetPoint("BOTTOMLEFT", 4, 1)
+    b.line:SetPoint("BOTTOMRIGHT", -4, 1)
+    b.line:SetHeight(2)
+  end
+  b.line:SetShown(open)
+  if open then b:LockHighlight() else b:UnlockHighlight() end
+end
+
+local tabs = {}   -- [view] = its button at the top of the window
+
 function ns.Refresh()
   if not (frame and frame:IsShown()) then return end
   RefreshSide()
   used = 0
   local view = ns.db.ui.view or "batch"
-  if view == "batches" then BatchesView()
+  for v, b in pairs(tabs) do ns.MarkTab(b, v == view) end
+  -- (after an update the game may not load a new file until it is restarted)
+  if ns.ShowGraphs then ns.ShowGraphs(view == "graphs") end
+  if view == "graphs" and ns.ShowGraphs then return end   -- drawn on its own frame (Graphs.lua)
+  if view == "graphs" then AddText("Restart the game to load the graphs.")
+  elseif view == "batches" then BatchesView()
   elseif view == "sales" then SalesView()
   elseif view == "fees" then FeesView()
   elseif view == "stock" then StockView()
@@ -944,6 +964,11 @@ function ns.CreateUI()
   planBtn:SetPoint("LEFT", salesBtn, "RIGHT", 8, 0)
   local feesBtn = Button(frame, "AH Costs", 78, function() SetView("fees") end)
   feesBtn:SetPoint("LEFT", planBtn, "RIGHT", 2, 0)
+  local graphsBtn = Button(frame, "Graphs", 66, function() SetView("graphs") end)
+  graphsBtn:SetPoint("LEFT", feesBtn, "RIGHT", 2, 0)
+
+  tabs = { batches = batchesBtn, batch = batchBtn, stock = stockBtn, sales = salesBtn, plan = planBtn,
+    fees = feesBtn, graphs = graphsBtn }
 
   local scroll = CreateFrame("ScrollFrame", nil, frame, "UIPanelScrollFrameTemplate")
   scroll:SetPoint("TOPLEFT", 16 + SIDE, -60)
@@ -951,6 +976,7 @@ function ns.CreateUI()
   child = CreateFrame("Frame", nil, scroll)
   child:SetSize(WIDTH - 50, 1)
   scroll:SetScrollChild(child)
+  if ns.CreateGraphs then ns.CreateGraphs(frame, scroll) end
 
   -- Batch list (left side)
   local sideLabel = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
@@ -1021,8 +1047,8 @@ SlashCmdList.CRAFTBATCH = function(msg)
     if name then ns.Print(name .. " is no longer counted (until you play it again).")
     elseif n > 1 then ns.Print("several characters match: use the full name.")
     else ns.Print("no other character by that name. Use /cb forget <name>.") end
-  elseif cmd == "fees" then
-    ns.db.ui.view = "fees"
+  elseif cmd == "fees" or cmd == "graphs" then
+    ns.db.ui.view = cmd
     if frame:IsShown() then frame.BringToFront() ns.Refresh() else frame:Show() end
   elseif cmd == "reset" then
     if rest:lower() == "confirm" then
@@ -1040,7 +1066,7 @@ SlashCmdList.CRAFTBATCH = function(msg)
     ns.Print(string.format("profit estimates now use the %s AH cut (%d%%).", cmd, ns.db.settings.ahCut * 100))
     ns.Refresh()
   elseif cmd == "help" then
-    ns.Print("tracking is always on. /cb  toggle window | /cb start [name] (new batch) | /cb end | /cb plan | /cb plan clear | /cb plan cleardone | /cb market | /cb zero | /cb faction | /cb neutral | /cb fees (AH deposits) | /cb forget <name> (stop counting a character) | /cb clearstock | /cb clearsales | /cb reset")
+    ns.Print("tracking is always on. /cb  toggle window | /cb start [name] (new batch) | /cb end | /cb plan | /cb plan clear | /cb plan cleardone | /cb market | /cb zero | /cb faction | /cb neutral | /cb fees (AH deposits) | /cb graphs | /cb forget <name> (stop counting a character) | /cb clearstock | /cb clearsales | /cb reset")
   else
     ns.Toggle()
   end

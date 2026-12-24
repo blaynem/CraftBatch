@@ -40,6 +40,7 @@ function ns.InitDB()
   db.fees.items = db.fees.items or {}
   db.fees.open = db.fees.open or {}
   db.auctions = db.auctions or {} -- finished auctions, oldest first (see Fees.lua)
+  db.depSince = db.depSince or time()   -- since when finished auctions keep their lost deposit
   db.settings = db.settings or {}
   if db.settings.costUntracked == nil then db.settings.costUntracked = "market" end
   -- AH cut on WoW Forever: 5% at the faction AHs, 15% at the neutral (goblin) AH.
@@ -95,6 +96,7 @@ function ns.ResetData()
   wipe(db.batches) wipe(db.stock) wipe(db.sales)
   db.fees = { items = {}, open = {} }
   wipe(db.auctions)
+  db.depSince = time()
   db.active, db.nextId = nil, 1
   db.ui.viewBatch = nil
   ns.Refresh()

@@ -92,6 +92,16 @@ Hover an item's icon to see how its auctions ended over the last 90 days, and ho
 
 ![AH deposits paid, returned and lost, with a breakdown per item](screenshots/ah-costs.png)
 
+### Graphs
+
+Helps you pick what to spend your time on, over the last 7 days, 30 days, or everything.
+
+- **Where to spend time**: every item by how many you sell a day and the profit on each. The color around the icon is how often you cancel for each sale: green is up to 2, yellow up to 3.5, red is more
+- **Compare items**: a bar for each item, by profit a day, profit each, sold a day, or cancels per sale
+- **One item**: its sales, price, and profit day by day. Click an item in the other two to open it here
+
+Tips aren't included, and items with fewer than 5 sales are faded. On 7 and 30 days, lost deposits are only subtracted once that many days of them are recorded, the note at the bottom tells you.
+
 ## What do the symbols mean?
 
 - `*` - We didn't see you buy this mat (farmed it, bought it before installing, etc), so it's costed at the AH price when you crafted
@@ -112,6 +122,7 @@ Hover an item's icon to see how its auctions ended over the last 90 days, and ho
 | `/cb plan clear` | Clear the whole plan |
 | `/cb plan cleardone` | Remove finished crafts from the plan |
 | `/cb fees` | Open AH costs |
+| `/cb graphs` | Open the graphs |
 | `/cb market` | Cost mats with no tracked purchase at the AH price (default) |
 | `/cb zero` | Cost mats with no tracked purchase at zero |
 | `/cb faction` | Use the 5% faction AH cut for profit estimates (default) |

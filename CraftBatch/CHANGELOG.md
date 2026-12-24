@@ -2,6 +2,14 @@
 
 How versions work is in the [main changelog](../CHANGELOG.md). Newest first.
 
+## 0.5.0 - 2026-12-24
+
+### Added
+
+- Graphs: which items are worth your time (sold a day, profit each and cancels per sale), a comparison of all items, and one item day by day. Also `/cb graphs`
+- Lost deposits are kept per auction, so the 7 and 30 day graphs can subtract them once that many days are recorded
+- The open tab at the top of the window is marked
+
 ## 0.4.0 - 2026-12-24
 
 ### Added
