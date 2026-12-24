@@ -1,4 +1,4 @@
--- CraftWatch: minimap button (LibDBIcon). Left-click: reply window. Right-click: settings.
+-- CraftWatch: minimap button (LibDBIcon). Left-click: reply window. Right-click: saved messages.
 
 local _, ns = ...
 
@@ -19,7 +19,7 @@ local function Tooltip(tt)
   if unread > 0 then tt:AddLine(string.format("%d conversation%s waiting", unread, unread == 1 and "" or "s"), 1, 0.5, 1) end
   tt:AddLine(" ")
   tt:AddLine("|cffffd100Left-click|r: open or close the reply window", 0.8, 0.8, 0.8)
-  tt:AddLine("|cffffd100Right-click|r: open or close settings", 0.8, 0.8, 0.8)
+  tt:AddLine("|cffffd100Right-click|r: open or close your saved messages", 0.8, 0.8, 0.8)
   tt:AddLine("|cffffd100Shift-click|r: pause or resume watching", 0.8, 0.8, 0.8)
 end
 
@@ -35,7 +35,7 @@ function ns.SetupMinimap()
       if IsShiftKeyDown() then
         SlashCmdList.CRAFTWATCH("pause")
       elseif button == "RightButton" then
-        ns.ToggleSettings()
+        ns.ToggleMessages()
       else
         ns.TogglePopup()
       end

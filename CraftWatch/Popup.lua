@@ -303,7 +303,7 @@ local function DrawEmpty()
   if ns.db.settings.paused then state = "|cffff6060Paused|r: chat is not being watched."
   elseif ns.IsQuiet() then state = "|cff80c0ffQuiet|r: requests are collected without sound or popup." end
   empty:SetText(string.format(
-    "No requests yet.\n\n%s\n\nWatching %d tagged recipe%s in: %s\n\nTag recipes and keywords in Settings (right-click the minimap button, or /cwatch settings). /cwatch test shows a made-up request.",
+    "No requests yet.\n\n%s\n\nWatching %d tagged recipe%s in: %s\n\nTag recipes and keywords in Settings (the button above, or /cwatch settings). /cwatch test shows a made-up request.",
     state, ns.WatchCount(), ns.WatchCount() == 1 and "" or "s", #chans > 0 and table.concat(chans, ", ") or "no channels"))
   empty:Show()
 end

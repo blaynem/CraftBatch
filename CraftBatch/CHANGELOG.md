@@ -9,6 +9,10 @@ How versions work is in the [main changelog](../CHANGELOG.md). Newest first.
 - "Customer's mats" button on traded sales, for crafts where they gave you the mats and tipped you. The mats no longer count as your cost. Works on old sales, and can be undone
 - "Show older sales" at the bottom of Sales, which used to stop at the newest 200
 
+### Changed
+
+- The count under the profession window shows crafted and planned ("1/3"), and updates as you craft
+
 ### Fixed
 
 - Items you take down to 0 in Stock disappear right away instead of after a reload

@@ -67,9 +67,10 @@ end
 ---------------------------------------------------------------------------
 -- The plan
 ---------------------------------------------------------------------------
-function ns.PlanCount(recipeID)
+-- "1/3": crafts done / planned, or "0" when it isn't in the plan.
+function ns.PlanProgress(recipeID)
   local p = recipeID and ns.db.plan[recipeID]
-  return p and p.crafts or 0
+  return p and string.format("%d/%d", p.done or 0, p.crafts) or "0"
 end
 
 function ns.PlanAdd(recipeID, delta)
@@ -102,6 +103,7 @@ function ns.PlanCrafted(recipeID)
   p.done = math.min(p.crafts, (p.done or 0) + 1)
   if p.done == p.crafts then ns.Print(ns.ItemName(p.itemID, p.name) .. ": plan done (" .. p.crafts .. " crafts).") end
   ns.Refresh()
+  if ns.UpdateProfessionWidget then ns.UpdateProfessionWidget() end
 end
 
 -- Remove finished entries from the plan.
@@ -253,7 +255,7 @@ function ns.UpdateProfessionWidget()
   if not (widget and ns.db) then return end
   local id = ShownRecipeID()
   widget.recipeID = id
-  widget.count:SetText(id and ns.PlanCount(id) or "-")
+  widget.count:SetText(id and ns.PlanProgress(id) or "-")
 end
 
 local function SmallButton(parent, text, w)
@@ -285,7 +287,7 @@ local function SetupWidget()
   local page = ProfessionsFrame and ProfessionsFrame.CraftingPage
   if not page then return end
   widget = CreateFrame("Frame", nil, page)
-  widget:SetSize(236, 28)
+  widget:SetSize(256, 28)
   widget:SetPoint("TOPLEFT", ProfessionsFrame, "BOTTOMLEFT", 6, -2)
   local bg = widget:CreateTexture(nil, "BACKGROUND")
   bg:SetAllPoints()
@@ -302,7 +304,7 @@ local function SetupWidget()
 
   widget.count = widget:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
   widget.count:SetPoint("LEFT", minus, "RIGHT", 2, 0)
-  widget.count:SetWidth(30)
+  widget.count:SetWidth(50)
   widget.count:SetJustifyH("CENTER")
 
   local plus = SmallButton(widget, "+", 24)

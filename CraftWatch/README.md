@@ -18,7 +18,7 @@ What it doesn't do: reply or advertise for you, change your normal chat windows,
 
 1. Copy the `CraftWatch` folder into `World of Warcraft\_forever_\Interface\AddOns`
 2. Restart the game, then open your profession window once on each crafter, so CraftWatch learns your recipes. Any profession works, but only recipes that make an item are learned (so no enchants)
-3. Right-click the minimap button (or `/cwatch settings`) and tick the recipes to watch on the Recipes tab
+3. Click Settings in the CraftWatch window (or `/cwatch settings`) and tick the recipes to watch on the Recipes tab
 4. Optional: add your own keywords per recipe ("devilsaur gloves", "wild leather"...)
 
 Recipes and settings are shared by all your characters. There's also an "Any leatherworking request" entry you can tick, for people who just ask for a leatherworker.
@@ -61,7 +61,7 @@ Channels are picked on the Channels tab. Names match from the start, so "trade" 
 
 For the trade messages you post often. A macro counts the hidden part of every link towards its 255 characters; a saved message only has to fit in the chat box.
 
-- Send the message once as usual, then open Messages (the button in the reply window, or `/cwatch messages`) and click "Save my last message". Links are kept
+- Send the message once as usual, then open Messages (right-click the minimap button, the button in the reply window, or `/cwatch messages`) and click "Save my last message". Links are kept
 - Click a saved message: your chat box opens with the channel and text filled in. Enter sends it, Escape cancels. Nothing is sent or repeated on its own
 - "Edit" changes the name, channel and text. Drop an item from your bags on the text to link it. For other links, change the message in the chat box, send it, then click "Use my last message"
 - Channels are found by name, so it still works when Trade's number changes
@@ -74,8 +74,8 @@ For the trade messages you post often. A macro counts the hidden part of every l
 `/cwatch` and `/craftwatch` both work.
 
 - `/cwatch` opens or closes the reply window (or left-click the minimap button)
-- `/cwatch settings` opens settings (or right-click the minimap button)
-- `/cwatch messages` opens or closes your saved messages
+- `/cwatch settings` opens settings (or the Settings button in the reply window)
+- `/cwatch messages` opens or closes your saved messages (or right-click the minimap button)
 - `/cwatch channels` lists your channels and which are watched
 - `/cwatch pause` stops or resumes watching (or shift-click the minimap button)
 - `/cwatch quiet` turns quiet mode on or off: requests are collected without sound or popup

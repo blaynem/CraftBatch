@@ -2,6 +2,10 @@
 
 How versions work is in the [main changelog](../CHANGELOG.md). Newest first.
 
+## Unreleased
+
+- Right-clicking the minimap button opens your saved messages. Settings are in the reply window (Settings button) or `/cwatch settings`
+
 ## 0.4.0 - 2026-12-23
 
 - Saved messages: click one to put it in your chat box with the channel filled in, then press Enter to send. Open them with the Messages button or `/cwatch messages`
