@@ -2,7 +2,7 @@
 
 How versions work is in the [main changelog](../CHANGELOG.md). Newest first.
 
-## Unreleased
+## 0.4.0 - 2026-12-24
 
 ### Added
 
